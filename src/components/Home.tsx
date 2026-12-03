@@ -32,6 +32,7 @@ import {
   useWorkspace,
 } from '../workspace';
 import type { BoardKind } from '../types';
+import { importBrandFile, isBrandFile } from '../brandfile';
 import './home.css';
 
 const DRAG = 'text/spread-project';
@@ -444,7 +445,9 @@ function StartBand({ onMore }: { onMore: (at: { x: number; y: number }) => void 
     const files = [...e.dataTransfer.files];
     // A .spread file opens, as it does anywhere on Home.
     for (const f of files) if (f.name.toLowerCase().endsWith('.spread') && native) void openInTab(native.pathForFile(f));
-    const add = files.filter((f) => !f.name.toLowerCase().endsWith('.spread')).map((f) => ({ path: native?.pathForFile(f) ?? '', file: f })).filter((d) => d.path);
+    // A brand file installs the brand.
+    for (const f of files) if (isBrandFile(f.name) && native) void importBrandFile(native.pathForFile(f)).catch((err) => useStore.getState().toast((err as Error).message, 'error'));
+    const add = files.filter((f) => !f.name.toLowerCase().endsWith('.spread') && !isBrandFile(f.name)).map((f) => ({ path: native?.pathForFile(f) ?? '', file: f })).filter((d) => d.path);
     if (add.length) setDropped((cur) => [...cur, ...add.filter((d) => !cur.some((c) => c.path === d.path))]);
   };
 
@@ -696,7 +699,11 @@ export default function Home() {
   const onFiles = async (e: DragEvent) => {
     if (!e.dataTransfer.files.length) return;
     e.preventDefault();
-    for (const f of [...e.dataTransfer.files]) if (f.name.toLowerCase().endsWith('.spread') && native) await openInTab(native.pathForFile(f));
+    for (const f of [...e.dataTransfer.files]) {
+      if (!native) break;
+      if (f.name.toLowerCase().endsWith('.spread')) await openInTab(native.pathForFile(f));
+      else if (isBrandFile(f.name)) await importBrandFile(native.pathForFile(f)).catch((err) => useStore.getState().toast((err as Error).message, 'error'));
+    }
   };
 
   const title = folder ? (folders.find((f) => f.id === folder)?.name ?? 'Folder') : 'All projects';

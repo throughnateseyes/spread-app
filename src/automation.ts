@@ -25,7 +25,8 @@ import { compareOverlay, overlayFromBoard, overlayFromLibrary, overlayFromPath, 
 import { photoCell } from './importer';
 import { fieldNamed, photoFields, repeatHost, setRows, startRepeat, stopRepeat } from './repeat';
 import { STYLE_PROPS, addSpace, addTextStyle, applyStyle, freeName, linkMatches, linkSpace, spaceNamed, styleDiffs, styleUses, styleValues, textStyleNamed, unstyledGroups } from './tokens';
-import { activeBrand, brandById, normalizeBrand, saveBrand, setProjectBrand, slugify, useBrands } from './brand';
+import { activeBrand, brandById, normalizeBrand, saveBrand, setProjectBrand, slugify, useBrands, type LibraryBrand } from './brand';
+import { exportBrandFile, importBrandFile, isBrandFile } from './brandfile';
 import { clearAutosave, loadProjectBytes, safeFileName, serializeProject } from './project';
 import { consumeStarter, currentProjectForClaude, focusForClaude, newProjectForClaude, openProjectForClaude, projectsForClaude, renameProjectForClaude, resolveProject, sendBoard } from './workspace';
 import { BUNDLED_FONTS, SYSTEM_FONTS, uploadedFonts } from './fonts';
@@ -766,7 +767,8 @@ function summary(detail: Detail = 'full') {
 /** The project's brand in one line, so every turn knows whether to design on-brand. */
 function brandBrief() {
   const b = activeBrand();
-  if (b) return { id: b.id, name: b.name, ...(b.designDoc ? { designDoc: b.designDoc } : {}), hint: `This project uses a brand: call spread_get_brand and design with only its fonts, colors, scale and rules.${b.designDoc ? ' Read its design doc first.' : ''}` };
+  const doc = b?.guidelines ? 'Read its guidelines (brand.guidelines in spread_get_brand) first.' : b?.designDoc ? 'Read its design doc first.' : '';
+  if (b) return { id: b.id, name: b.name, ...(b.guidelines ? { guidelines: true } : b.designDoc ? { designDoc: b.designDoc } : {}), hint: `This project uses a brand: call spread_get_brand and design with only its fonts, colors, scale and rules.${doc ? ' ' + doc : ''}` };
   const n = useBrands.getState().brands.length;
   return { id: null, hint: `No brand: a personal project. Don't use any brand's fonts, colors or rules.${n ? ` (${n} brand${n > 1 ? 's' : ''} in the library; switch only if the user asks.)` : ''}` };
 }
@@ -992,7 +994,7 @@ function listPhotos(p: Params) {
 }
 
 /** Methods that act on the project as a whole rather than one board. */
-const PROJECT_METHODS = new Set(['rename_project', 'get_history', 'list_styles', 'list_projects', 'list_library', 'create_from_template', 'save_template', 'save_reference', 'batch', 'list_brands', 'get_brand', 'save_brand', 'use_brand', 'make_variants', 'list_email_templates', 'create_email', 'get_feedback', 'list_boards', 'list_photos', 'asset_stats', 'create_board', 'duplicate_board', 'delete_board', 'update_board', 'render_overview', 'new_project', 'open_project', 'save_project', 'undo', 'redo', 'list_fonts', 'import_photos']);
+const PROJECT_METHODS = new Set(['rename_project', 'get_history', 'list_styles', 'list_projects', 'list_library', 'create_from_template', 'save_template', 'save_reference', 'batch', 'list_brands', 'get_brand', 'save_brand', 'export_brand', 'import_brand', 'use_brand', 'make_variants', 'list_email_templates', 'create_email', 'get_feedback', 'list_boards', 'list_photos', 'asset_stats', 'create_board', 'duplicate_board', 'delete_board', 'update_board', 'render_overview', 'new_project', 'open_project', 'save_project', 'undo', 'redo', 'list_fonts', 'import_photos']);
 
 /** Methods whose purpose is to bring a board into focus. */
 const ACTIVATES = new Set(['create_email', 'activate_board', 'create_board', 'duplicate_board', 'select', 'export_slides']);
@@ -2145,7 +2147,7 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
     const s = useStore.getState();
     return {
       projectBrandId: s.project.brandId ?? null,
-      brands: useBrands.getState().brands.map((b) => ({ id: b.id, name: b.name, description: b.description ?? null, colors: b.colors.length, fonts: b.fonts.map((f) => f.family), rules: b.rules.length, source: b.source ?? null })),
+      brands: useBrands.getState().brands.map((b) => ({ id: b.id, name: b.name, description: b.description ?? null, colors: b.colors.length, fonts: b.fonts.map((f) => f.family), rules: b.rules.length, guidelines: !!b.guidelines, source: b.source ?? null })),
     };
   },
 
@@ -2160,6 +2162,11 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
 
   async save_brand(p) {
     if (!p.id && !p.name) throw new Error('Pass name (new brand) or id (existing brand)');
+    if (typeof p.guidelinesFile === 'string' && p.guidelinesFile) {
+      // A Markdown or text file on this computer becomes the brand's guidelines (PDFs: spread_pdf_text first).
+      if (!/\.(md|markdown|txt)$/i.test(p.guidelinesFile)) throw new Error('guidelinesFile must be a .md or .txt file. For a PDF, read it with spread_pdf_text and pass the text as guidelines.');
+      p = { ...p, guidelines: new TextDecoder().decode((await readFile(p.guidelinesFile)).data) };
+    }
     const prev = p.id ? brandById(p.id) : brandById(slugify(p.name));
     if (p.id && !prev && !p.name) throw new Error(`No brand "${p.id}" to update`);
     const base = normalizeBrand({ ...p, name: p.name ?? prev!.name }, prev);
@@ -2173,6 +2180,21 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
     if (p.use) await setProjectBrand(saved.id);
     const { dir: _dir, ...brand } = saved;
     return { brand, inUse: useStore.getState().project.brandId === saved.id };
+  },
+
+  async export_brand(p) {
+    const id = p.brandId ?? useStore.getState().project.brandId;
+    if (!id) throw new Error('Pass brandId: this project has no brand.');
+    if (typeof p.path !== 'string' || !p.path) throw new Error('Pass path: an absolute folder or .spreadbrand file path.');
+    const r = await exportBrandFile(id, p.path);
+    return { ...r, note: 'One file with the rules, fonts and guidelines. Opening it on another computer (double-click, or drop it on Spread’s Home) adds or updates the brand there.' };
+  },
+
+  async import_brand(p) {
+    if (typeof p.path !== 'string' || !isBrandFile(p.path)) throw new Error('Pass path: an absolute path to a .spreadbrand file.');
+    const r = await importBrandFile(p.path);
+    const { dir: _dir, ...brand } = r.brand as LibraryBrand;
+    return { brand: { ...brand, guidelines: brand.guidelines ? `${brand.guidelines.length} characters` : null }, replaced: r.replaced, fonts: r.fonts, keptRules: r.keptRules };
   },
 
   async use_brand(p) {

@@ -156,7 +156,8 @@ export async function buildContext(files: string[], note?: CanvasComment) {
   const brand = activeBrand();
   if (brand) {
     lines.push(`Brand: ${brand.name} (id ${brand.id}, updated ${new Date(brand.updatedAt).toISOString().slice(0, 16)}). Fonts, colors and scale come from spread_get_brand.`);
-    if (brand.designDoc) lines.push(`Brand design doc: ${brand.designDoc}`);
+    if (brand.guidelines) lines.push('Brand guidelines: stored in the brand (brand.guidelines from spread_get_brand). Read them before designing.');
+    else if (brand.designDoc) lines.push(`Brand design doc: ${brand.designDoc}`);
   } else {
     const n = useBrands.getState().brands.length;
     lines.push(`Brand: none (a personal project: no brand's fonts, colors or rules${n ? '; switch only if asked' : ''}).`);

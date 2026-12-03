@@ -27,7 +27,7 @@ const pendingPaths = [];
 const readyWaiters = [];
 
 function spreadPathFromArgv(argv) {
-  return argv.find((a) => typeof a === 'string' && a.toLowerCase().endsWith('.spread') && fs.existsSync(a)) || null;
+  return argv.find((a) => typeof a === 'string' && /\.spread(brand)?$/i.test(a) && fs.existsSync(a)) || null;
 }
 
 function sendOpenPath(p) {

@@ -4,6 +4,7 @@ import { brandById, installBrandFromProject } from './brand';
 import { clearAssets, extFor, getAsset, markThumbStored, registerFont, registerImage, setStoredThumb } from './assets';
 import { isElectron, native, openProjectFile, saveBytes, setDirtyFlag, writeToPath, type FileStamp, type ZipEntryInfo } from './platform';
 import { newProjectOfKind, noteSaved, openInTab } from './workspace';
+import { importBrandFile, isBrandFile } from './brandfile';
 import { useStore } from './store';
 import { makeProject, migrateProject } from './tree';
 import { readComments, savableComments } from './comments';
@@ -937,7 +938,11 @@ export function startAutosave() {
     }
   });
   setDirtyFlag(useStore.getState().dirty);
-  native?.onOpenPath((p) => void openInTab(p));
+  native?.onOpenPath((p) => {
+    // A double-clicked .spreadbrand installs the brand; anything else is a project.
+    if (isBrandFile(p)) void importBrandFile(p).catch((e) => useStore.getState().toast((e as Error).message, 'error'));
+    else void openInTab(p);
+  });
   native?.onFlushClose(() => void flushSave().then((ok) => native!.flushed(ok)));
   native?.onUpdateReady?.((info) =>
     useStore.getState().toast(`Spread ${info.version} is ready. It installs the next time you quit.`, 'info', {

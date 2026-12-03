@@ -8,12 +8,13 @@
 // The public repo is build.publish in package.json (the same repo the Windows updates come from).
 // Its history is one commit per publish, by your GitHub noreply address, with none of this repo's
 // history. Left out: PRIVATE below. Before anything is committed it refuses to go on if a line of
-// company/public-guard.txt (one regular expression per line, case-insensitive) matches any file,
+// ~/.spread/public-guard.txt (one regular expression per line, case-insensitive; kept on this computer,
+// never in git) matches any file,
 // and it type-checks the copy so nothing left out is still needed.
 
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,8 +34,8 @@ const pub = [pkg.build?.publish].flat().find((p) => p?.provider === 'github');
 if (!pub?.owner || !pub?.repo) fail('package.json has no build.publish { provider: "github", owner, repo }.');
 const PUBLIC = `${pub.owner}/${pub.repo}`;
 
-const guardFile = join(ROOT, 'company', 'public-guard.txt');
-if (!existsSync(guardFile)) fail('company/public-guard.txt is missing, so there is nothing to check the copy against.');
+const guardFile = join(process.env.SPREAD_HOME || join(homedir(), '.spread'), 'public-guard.txt');
+if (!existsSync(guardFile)) fail(`${guardFile} is missing, so there is nothing to check the copy against.`);
 const guards = readFileSync(guardFile, 'utf8')
   .split('\n')
   .map((l) => l.trim())

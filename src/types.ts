@@ -469,7 +469,12 @@ export interface Brand {
   /** How the copy sounds. */
   voice?: string;
   rules: BrandRule[];
-  /** A long-form design doc (DESIGN.md) on this computer: the brand's full guidelines, read by Claude before designing. */
+  /**
+   * The brand's full guidelines as Markdown, stored in the brand itself, so they travel with it (in
+   * every .spread file that uses it and in a .spreadbrand export). Claude reads them before designing.
+   */
+  guidelines?: string;
+  /** Older brands: a DESIGN.md path on the computer it was made on. Its text moves into guidelines when it can be read. */
   designDoc?: string;
   /** Where it was imported from (a file path or a Claude design system link). */
   source?: string;

@@ -101,10 +101,11 @@ async function status() {
   } catch {
     // no extensions folder yet
   }
-  const codeConfig = readJson(path.join(HOME, '.claude.json'));
+  const codeConfig = readJson(CODE_CONFIG);
   return {
     desktop: { app: fs.existsSync(desktopDir), installed: desktopInstalled },
-    code: { cli: !!(await findClaude()), installed: !!codeConfig?.mcpServers?.spread },
+    // The Claude desktop app's Code tab runs Claude Code too, so it counts as having it.
+    code: { cli: !!(await findClaude()), installed: !!codeConfig?.mcpServers?.spread, available: !!(await findClaude()) || fs.existsSync(desktopDir) },
     lastClient,
     appVersion: app.getVersion(),
     outdated: outdatedConnectors(),
@@ -132,22 +133,70 @@ async function connectDesktop() {
   return err ? { ok: false, error: err } : { ok: true };
 }
 
+// Claude Code keeps user-scope MCP servers in ~/.claude.json (mcpServers). Without the claude command
+// (a work PC with only the Claude desktop app, whose Code tab reads the same file), Spread edits that
+// file itself: read it, change only mcpServers.spread, back it up once, write a temp file, swap it in.
+const CODE_CONFIG = path.join(HOME, '.claude.json');
+
+function editCodeConfig(change) {
+  let raw = null;
+  try {
+    raw = fs.readFileSync(CODE_CONFIG, 'utf8');
+  } catch {
+    // no config yet: start one
+  }
+  let config = {};
+  if (raw) {
+    try {
+      config = JSON.parse(raw);
+    } catch {
+      throw new Error(`${CODE_CONFIG} isn't valid JSON, so Spread left it alone. Fix it or set Spread up from a terminal with the claude command.`);
+    }
+    const backup = `${CODE_CONFIG}.before-spread`;
+    if (!fs.existsSync(backup)) fs.writeFileSync(backup, raw);
+  }
+  config.mcpServers = config.mcpServers && typeof config.mcpServers === 'object' ? config.mcpServers : {};
+  change(config.mcpServers);
+  const tmp = `${CODE_CONFIG}.spread-${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(config, null, 2));
+  fs.renameSync(tmp, CODE_CONFIG);
+}
+
 async function connectCode() {
-  const bin = await findClaude();
-  if (!bin) return { ok: false, error: 'Claude Code isn’t installed, or Spread can’t find it.' };
-  await run(bin, ['mcp', 'remove', 'spread', '-s', 'user']);
-  // Plain args rather than add-json: JSON doesn't survive cmd.exe quoting when claude is a .cmd shim.
   const c = serverConfig();
-  const env = Object.entries(c.env || {}).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
-  const r = await run(bin, ['mcp', 'add', 'spread', '-s', 'user', ...env, '--', c.command, ...c.args]);
-  return r.ok ? { ok: true } : { ok: false, error: r.err || r.out };
+  const bin = await findClaude();
+  if (bin) {
+    await run(bin, ['mcp', 'remove', 'spread', '-s', 'user']);
+    // Plain args rather than add-json: JSON doesn't survive cmd.exe quoting when claude is a .cmd shim.
+    const env = Object.entries(c.env || {}).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
+    const r = await run(bin, ['mcp', 'add', 'spread', '-s', 'user', ...env, '--', c.command, ...c.args]);
+    if (r.ok) return { ok: true };
+    // Fall through to editing the file when the command is there but fails.
+  }
+  try {
+    editCodeConfig((servers) => {
+      servers.spread = { type: 'stdio', command: c.command, args: c.args, env: c.env || {} };
+    });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
 }
 
 async function disconnectCode() {
   const bin = await findClaude();
-  if (!bin) return { ok: false, error: 'Claude Code isn’t installed, or Spread can’t find it.' };
-  const r = await run(bin, ['mcp', 'remove', 'spread', '-s', 'user']);
-  return r.ok ? { ok: true } : { ok: false, error: r.err || r.out };
+  if (bin) {
+    const r = await run(bin, ['mcp', 'remove', 'spread', '-s', 'user']);
+    if (r.ok) return { ok: true };
+  }
+  try {
+    editCodeConfig((servers) => {
+      delete servers.spread;
+    });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
 }
 
 module.exports = { findClaude, noteClient, writeAppFile, status, connectDesktop, connectCode, disconnectCode };

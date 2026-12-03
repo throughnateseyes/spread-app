@@ -8,7 +8,7 @@
 //
 // Run it on master after the version bump is merged (package.json's version is the release). It
 // refuses to publish a version that's already released, or a build with company details in it
-// (company/public-guard.txt), and tags this repo vX.Y.Z.
+// (~/.spread/public-guard.txt, kept out of git), and tags this repo vX.Y.Z.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
@@ -55,8 +55,8 @@ run('npm', ['run', 'build']);
 run('npm', ['run', 'connector']);
 
 step('Checking the build for company details');
-const guardFile = join(ROOT, 'company', 'public-guard.txt');
-if (!existsSync(guardFile)) fail('company/public-guard.txt is missing.');
+const guardFile = join(process.env.SPREAD_HOME || join(homedir(), '.spread'), 'public-guard.txt');
+if (!existsSync(guardFile)) fail(`${guardFile} is missing: one regular expression per line for the names that must never ship.`);
 const guards = readFileSync(guardFile, 'utf8')
   .split('\n')
   .map((l) => l.trim())

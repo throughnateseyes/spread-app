@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { deleteBrand, dotColors, normalizeBrand, saveBrand, setProjectBrand, slugify, useActiveBrand, useBrands, type LibraryBrand } from '../brand';
+import { MAX_GUIDELINES, deleteBrand, dotColors, normalizeBrand, saveBrand, setProjectBrand, slugify, useActiveBrand, useBrands, type LibraryBrand } from '../brand';
 import { BUNDLED_FONTS, SYSTEM_FONTS, uploadedFonts } from '../fonts';
+import { exportBrandFile, pickAndImportBrand } from '../brandfile';
 import { native } from '../platform';
 import { useStore } from '../store';
 import { uid } from '../tree';
@@ -68,6 +69,25 @@ export default function BrandsDialog() {
     toast(`Moved ${current.name} to the Trash`);
   };
 
+  const exportFile = async () => {
+    if (!current) return;
+    try {
+      const r = await exportBrandFile(current.id);
+      if (r) toast(`Saved ${current.name} as one file${r.missingFonts.length ? ` (${r.missingFonts.length} font file${r.missingFonts.length > 1 ? 's' : ''} missing on this computer)` : ''}. Double-click it on another computer to add the brand.`, 'success', { ms: 7000 });
+    } catch (e) {
+      toast(`Couldn't export: ${(e as Error).message}`, 'error');
+    }
+  };
+
+  const importFile = async () => {
+    try {
+      const r = await pickAndImportBrand();
+      if (r) setSelected(r.brand.id);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+
   const inUse = !!current && active?.id === current.id;
 
   return (
@@ -80,6 +100,11 @@ export default function BrandsDialog() {
           <span className="muted">
             {active ? `This project uses ${active.name}.` : 'This project has no brand: Claude designs without one.'}
           </span>
+          {current && (
+            <Button onClick={exportFile} disabled={dirty} title={dirty ? 'Save first' : 'Save this brand as one .spreadbrand file (rules, fonts, guidelines) to move it to another computer'}>
+              Export…
+            </Button>
+          )}
           {current && (
             <Button onClick={remove} className="danger-text">
               Delete
@@ -113,6 +138,9 @@ export default function BrandsDialog() {
           )}
           <button className="link-btn left brands-new" onClick={newBrand}>
             <IconPlus size={ICON_DENSE} /> New brand
+          </button>
+          <button className="link-btn left brands-new" onClick={importFile} title="Add a brand from a .spreadbrand file">
+            <IconUpload size={ICON_DENSE} /> Import brand file
           </button>
         </nav>
 
@@ -210,8 +238,23 @@ function Editor({ draft, setDraft, inUse, saved, onUse }: { draft: Brand; setDra
   };
 
   const pickDoc = async () => {
-    const f = await native?.openFile({ filters: [{ name: 'Design doc', extensions: ['md', 'markdown', 'txt'] }] });
-    if (f) up({ designDoc: f.path });
+    const f = await native?.openFile({ filters: [{ name: 'Guidelines', extensions: ['md', 'markdown', 'txt'] }] });
+    if (!f) return;
+    const text = new TextDecoder().decode(f.data).trim();
+    if (!text) return toast('That file is empty.', 'error');
+    if (text.length > MAX_GUIDELINES) toast(`Only the first ${MAX_GUIDELINES.toLocaleString()} characters are kept.`, 'info');
+    up({ guidelines: text.slice(0, MAX_GUIDELINES), designDoc: undefined, source: draft.source ?? f.name });
+    toast('Guidelines added; save to keep them', 'success');
+  };
+
+  const moveDocIn = async () => {
+    try {
+      const f = await native!.readFile(draft.designDoc!);
+      const text = new TextDecoder().decode(f.data).trim();
+      if (text) up({ guidelines: text.slice(0, MAX_GUIDELINES), designDoc: undefined });
+    } catch {
+      toast('That file isn’t on this computer any more. Add the guidelines from a file instead.', 'error');
+    }
   };
 
   return (
@@ -293,24 +336,36 @@ function Editor({ draft, setDraft, inUse, saved, onUse }: { draft: Brand; setDra
       </label>
 
       <div className="brands-field">
-        <span className="io-label">Design doc</span>
+        <span className="io-label">Guidelines</span>
         <div className="row">
-          {draft.designDoc ? (
+          {draft.guidelines ? (
             <>
-              <button className="link-btn left brands-doc" onClick={() => native?.reveal(draft.designDoc!)} title={draft.designDoc}>
-                {draft.designDoc.split(/[\\/]/).pop()}
+              <span className="brands-doc">
+                {wordCount(draft.guidelines).toLocaleString()} words{draft.guidelines.match(/^#\s+(.+)$/m) ? ` · ${draft.guidelines.match(/^#\s+(.+)$/m)![1].slice(0, 60)}` : ''}
+              </span>
+              <button className="link-btn" onClick={pickDoc}>
+                Replace…
               </button>
-              <IconButton title="Unlink" className="small" onClick={() => up({ designDoc: undefined })}>
+              <IconButton title="Remove the guidelines" className="small" onClick={() => up({ guidelines: undefined })}>
                 <IconClose size={12} />
               </IconButton>
             </>
+          ) : draft.designDoc ? (
+            <>
+              <button className="link-btn left brands-doc" onClick={() => native?.reveal(draft.designDoc!)} title={draft.designDoc}>
+                {draft.designDoc.split(/[\\/]/).pop()} (on this computer only)
+              </button>
+              <button className="link-btn" onClick={moveDocIn}>
+                Store it in the brand
+              </button>
+            </>
           ) : (
             <button className="link-btn left" onClick={pickDoc}>
-              <IconPlus size={ICON_DENSE} /> Link a DESIGN.md
+              <IconPlus size={ICON_DENSE} /> Add from a file (.md or .txt)
             </button>
           )}
         </div>
-        <span className="hint">The brand’s full guidelines. Claude reads it before designing in this brand.</span>
+        <span className="hint">The brand’s full guidelines, stored in the brand so they travel with it. Claude reads them before designing in this brand.</span>
       </div>
 
       <div className="io-label">Rules</div>
@@ -341,3 +396,5 @@ function Editor({ draft, setDraft, inUse, saved, onUse }: { draft: Brand; setDra
 }
 
 export type { LibraryBrand };
+
+const wordCount = (t: string) => (t.match(/\S+/g) ?? []).length;

@@ -23,7 +23,7 @@ export interface ClaudeStatus {
   /** app: the Claude desktop app is on this computer; installed: the Spread extension is in it. */
   desktop: { app: boolean; installed: boolean };
   /** cli: Claude Code was found; installed: Spread is registered for all folders. */
-  code: { cli: boolean; installed: boolean };
+  code: { cli: boolean; installed: boolean; available?: boolean };
   /** The MCP client that last drove Spread this session ('claude-code', 'claude-ai', …). */
   lastClient: { name: string; at: number } | null;
   appVersion?: string;

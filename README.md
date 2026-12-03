@@ -111,7 +111,7 @@ See [`docs/claude-workflow.md`](docs/claude-workflow.md) for setup and example p
 
 ## Brands
 
-A **brand kit** is a design system Spread keeps on your computer (`~/.spread/brands/<id>/`): colors with roles, fonts (with their files), a type scale, a spacing unit, voice, and do/don't rules. Each project uses **one brand or none**, picked from the chip next to the project name. Your company's kit never leaks into a personal project, and you can switch any time (undoable, and the design itself is untouched).
+A **brand kit** is a design system Spread keeps on your computer (`~/.spread/brands/<id>/`): colors with roles, fonts (with their files), a type scale, a spacing unit, voice, do/don't rules, and the brand's full guidelines (Markdown, stored in the kit). Brands → **Export…** saves a kit as one `.spreadbrand` file; double-click it on another computer (or drop it on Home) to add it there. A kit also travels inside every project that uses it. Each project uses **one brand or none**, picked from the chip next to the project name. Your company's kit never leaks into a personal project, and you can switch any time (undoable, and the design itself is untouched).
 
 With a brand on:
 

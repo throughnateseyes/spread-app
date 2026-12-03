@@ -130,7 +130,9 @@ export default function ClaudeDialog() {
           <span className="hint">
             {codeStale
               ? `A Claude Code session is still running Spread’s old tools (${codeStale.version}). Start a new session to pick up ${status?.appVersion}.`
-              : 'For the terminal and the Code tab. Works in every folder, not just this project.'}
+              : status && !status.code.cli && status.code.available
+                ? 'For the Code tab in the Claude desktop app (and scheduled tasks there). Works in every folder.'
+                : 'For the terminal and the Code tab. Works in every folder, not just this project.'}
           </span>
         </div>
         {status?.code.installed ? (
@@ -140,7 +142,7 @@ export default function ClaudeDialog() {
               Remove
             </button>
           </div>
-        ) : status && !status.code.cli ? (
+        ) : status && !(status.code.available ?? status.code.cli) ? (
           <a className="link-btn" href="https://docs.claude.com/en/docs/claude-code/setup" target="_blank" rel="noreferrer">
             Install Claude Code
           </a>

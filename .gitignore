@@ -5,3 +5,6 @@ release
 .DS_Store
 build
 *.tsbuildinfo
+
+# Company material lives outside the repo (see scripts/publish-public.mjs)
+company/

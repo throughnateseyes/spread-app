@@ -1281,7 +1281,7 @@ tool(
   'spread_get_brand',
   {
     title: 'Get brand kit',
-    description: "Returns a brand kit in full: colors with roles, fonts with roles, type scale (px for screens and carousels, pt for print), spacing unit, voice, description and rules (do/dont, from the brand or learned from the user). Default: the open project's brand. Call it at the start of any design turn on a branded project and follow it exactly. Read-only.",
+    description: "Returns a brand kit in full: colors with roles, fonts with roles, type scale (px for screens and carousels, pt for print), spacing unit, voice, description, rules (do/dont, from the brand or learned from the user) and guidelines (the brand's full guidelines as Markdown, when it has them: read them before designing). Default: the open project's brand. Call it at the start of any design turn on a branded project and follow it exactly. Read-only.",
     inputSchema: { brandId: z.string().optional().describe("Default: the open project's brand") },
   },
   passthrough('get_brand'),
@@ -1291,7 +1291,7 @@ tool(
   'spread_save_brand',
   {
     title: 'Create or update a brand kit',
-    description: `Creates a brand kit (pass name) or updates one (pass id; only the fields you pass change). Use it to import a brand from the user's design system (a Claude Design System artifact, DESIGN.md, brand CSS, a style guide PDF): read the source yourself, then save colors with roles, fonts, typeScale, spacing, voice, description and the guideline rules (source 'brand'). Fonts must exist in Spread: bundled/system families work as-is; for custom fonts pass fontFiles with absolute paths to .ttf/.otf/.woff/.woff2 files. To record what you learned from the user (a reason they gave when rejecting or picking a row, a hand edit they keep repeating), FIRST ask them, then pass addRules with source 'learned'. use: true also switches the open project to this brand. Returns { brand, inUse }.`,
+    description: `Creates a brand kit (pass name) or updates one (pass id; only the fields you pass change). Use it to import a brand from the user's design system (a Claude Design System artifact, DESIGN.md, brand CSS, a style guide PDF): read the source yourself, then save colors with roles, fonts, typeScale, spacing, voice, description, the guideline rules (source 'brand') and the full guidelines (guidelines, Markdown; or guidelinesFile). A style guide PDF: spread_pdf_text, then distil it. Fonts must exist in Spread: bundled/system families work as-is; for custom fonts pass fontFiles with absolute paths to .ttf/.otf/.woff/.woff2 files. To record what you learned from the user (a reason they gave when rejecting or picking a row, a hand edit they keep repeating), FIRST ask them, then pass addRules with source 'learned'. use: true also switches the open project to this brand. Returns { brand, inUse }.`,
     inputSchema: {
       id: z.string().optional().describe('Existing brand id to update'),
       name: z.string().optional().describe('Brand name (required for a new brand)'),
@@ -1305,11 +1305,33 @@ tool(
       rules: z.array(brandRule).optional().describe('Replaces all rules (prefer addRules/removeRuleIds)'),
       addRules: z.array(brandRule).optional(),
       removeRuleIds: z.array(z.string()).optional(),
+      guidelines: z.string().optional().describe("The brand's full guidelines as Markdown (up to 200,000 characters), stored in the brand so they travel with it. Write them from the source: what the brand is, logo use, color and type usage, layout, photography, voice, do's and don'ts. \"\" removes them."),
+      guidelinesFile: z.string().optional().describe('Absolute path to a .md or .txt file to store as the guidelines (instead of guidelines). For a PDF, read it with spread_pdf_text and pass the text as guidelines.'),
       source: z.string().optional().describe('Where it came from (file path or link)'),
       use: z.boolean().optional().describe('Also switch the open project to this brand'),
     },
   },
   passthrough('save_brand'),
+);
+
+tool(
+  'spread_export_brand',
+  {
+    title: 'Export a brand kit as one file',
+    description: "Saves a brand kit (brandId, default the open project's) as one .spreadbrand file: its colors, fonts (with the font files), type scale, spacing, voice, rules and guidelines. path = an absolute folder (the file is named after the brand) or a full .spreadbrand path. Use it to move a brand to another computer: the user double-clicks the file there, or you call spread_import_brand. Returns { path, fonts, missingFonts, guidelines }.",
+    inputSchema: { brandId: z.string().optional(), path: z.string().describe('Absolute folder or .spreadbrand file path') },
+  },
+  passthrough('export_brand', 120_000),
+);
+
+tool(
+  'spread_import_brand',
+  {
+    title: 'Import a brand kit file',
+    description: "Adds a brand kit from a .spreadbrand file (absolute path) to this computer's library, or updates the brand with the same id (rules learned on this computer are kept). It does not switch any project to it: spread_use_brand does that, only when the user asks. Returns { brand, replaced, fonts, keptRules }.",
+    inputSchema: { path: z.string().describe('Absolute path to a .spreadbrand file') },
+  },
+  passthrough('import_brand', 120_000),
 );
 
 tool(

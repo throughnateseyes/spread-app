@@ -63,6 +63,13 @@ function cleanHex(h: unknown) {
   return m ? '#' + m[1].toUpperCase() : null;
 }
 
+/** Guidelines are Markdown, up to 200,000 characters (a long style guide, not a book). Empty means none. */
+export const MAX_GUIDELINES = 200_000;
+function cleanGuidelines(v: unknown): string | undefined {
+  const t = typeof v === 'string' ? v.replace(/\r\n?/g, '\n').trim() : '';
+  return t ? t.slice(0, MAX_GUIDELINES) : undefined;
+}
+
 const nums = (v: unknown) => (Array.isArray(v) ? [...new Set(v.map(Number).filter((n) => n > 0 && Number.isFinite(n)))].sort((a, b) => a - b) : undefined);
 
 /** Builds a valid brand from loose input (Claude's import, the editor, a project file). */
@@ -89,6 +96,7 @@ export function normalizeBrand(input: Partial<Brand> & { name: string }, prev?: 
     ...(sp ? { spacing: { ...(sp.px ? { px: Number(sp.px) } : {}), ...(sp.pt ? { pt: Number(sp.pt) } : {}) } } : {}),
     ...(input.voice ?? prev?.voice ? { voice: input.voice ?? prev?.voice } : {}),
     rules,
+    ...(cleanGuidelines(input.guidelines !== undefined ? input.guidelines : prev?.guidelines) ? { guidelines: cleanGuidelines(input.guidelines !== undefined ? input.guidelines : prev?.guidelines) } : {}),
     ...(input.designDoc ?? prev?.designDoc ? { designDoc: input.designDoc ?? prev?.designDoc } : {}),
     ...(input.source ?? prev?.source ? { source: input.source ?? prev?.source } : {}),
     updatedAt: Date.now(),

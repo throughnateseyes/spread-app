@@ -56,7 +56,9 @@ Every tool carries MCP safety hints: looking tools are marked read-only, and onl
 | `spread_batch` | Several methods in one call, stopping at the first error (fewer round trips and permission prompts); rendered images come back as images |
 | `spread_list_brands` | The brand kits in the library and which one the project uses |
 | `spread_get_brand` | A brand kit in full: colors and roles, fonts and roles, type scale, spacing, voice, rules |
-| `spread_save_brand` | Create or update a kit (import from a design system, DESIGN.md or CSS; `addRules` for learned rules; `fontFiles` to copy fonts in) |
+| `spread_save_brand` | Create or update a kit (import from a design system, DESIGN.md, CSS or a style guide; `guidelines` stores the full guidelines in the kit; `addRules` for learned rules; `fontFiles` to copy fonts in) |
+| `spread_export_brand` | Save a kit as one `.spreadbrand` file (rules, fonts, guidelines) to move it to another computer |
+| `spread_import_brand` | Add or update a kit from a `.spreadbrand` file |
 | `spread_use_brand` | Switch the project to a brand, or to none |
 | `spread_list_projects` | Every project on Home: id, name, path, which one is active, which are open in tabs, kinds, boards, folder and last change |
 | `spread_open_project` | Switch to a project by id, name or path, wait for it to load, and return it; later calls act on it |
