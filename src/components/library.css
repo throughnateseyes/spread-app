@@ -1,0 +1,66 @@
+.lib-field { display: flex; flex-direction: column; gap: 8px; }
+.lib-field textarea { width: 100%; }
+.lib-thumb { width: 96px; height: 72px; border-radius: var(--radius); background: var(--canvas); display: flex; align-items: center; justify-content: center; overflow: hidden; color: var(--muted); }
+.lib-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.lib-section { font-size: 11px; }
+.lib-note { display: flex; align-items: center; gap: 4px; }
+.nb-card .lib-thumb { width: 100%; height: 72px; }
+.nb-group { margin: 0 0 -8px; }
+.dock-menu .dock-group { padding: 8px 12px 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
+
+/* The Library dialog: a fixed-height shell, so only the gallery (or the preview's panes) scrolls. */
+.lib-shell { display: flex; flex-direction: column; gap: 12px; height: min(68vh, 640px); min-height: 0; }
+/* The tab switch is a flex item of this column: keep it one control tall instead of letting it stretch. */
+.lib-shell > .segmented { flex: none; }
+.lib-bar { display: flex; align-items: center; gap: 8px; flex: none; }
+.lib-bar .segmented { flex: none; }
+.lib-search { color: var(--muted); padding-left: 8px; gap: 4px; }
+.lib-search input { font-size: 12px; }
+.lib-chips { display: flex; gap: 4px; flex: none; }
+.lib-chip { height: var(--h-control); padding: 0 12px; border: none; border-radius: var(--radius); background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; transition: background-color var(--t) var(--ease), color var(--t) var(--ease); }
+.lib-chip:hover { background: var(--surface-card-hover); color: var(--text); }
+.lib-chip.on { background: var(--selected); color: var(--text); }
+.lib-count { margin-left: auto; flex: none; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.lib-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 16px; }
+.lib-scroll > .empty-state { margin: auto; }
+.lib-month { margin: 0 0 8px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.lib-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 12px; }
+
+.lib-ref { display: flex; flex-direction: column; min-width: 0; padding: 0; border: none; border-radius: var(--radius-lg); background: var(--surface-card); color: var(--text); text-align: left; font: inherit; cursor: pointer; overflow: hidden; transition: background-color var(--t) var(--ease); }
+.lib-ref:hover { background: var(--surface-card-hover); }
+.lib-ref:focus-visible, .lib-ref.on { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.lib-pic { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 4 / 3; background: var(--canvas); color: var(--muted); overflow: hidden; }
+.lib-pic img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
+.lib-tile-text { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 12px; min-width: 0; }
+.lib-tile-text strong { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-tile-text span { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-tile-text .lib-why { color: var(--text-2); font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; white-space: normal; }
+
+/* Templates reuse the tiles; their actions sit under the picture. */
+.lib-tpl { display: flex; flex-direction: column; min-width: 0; border-radius: var(--radius-lg); background: var(--surface-card); overflow: hidden; }
+.lib-tpl:hover { background: var(--surface-card-hover); }
+.lib-tpl-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 8px 8px 12px; margin-top: auto; }
+.lib-tpl-actions .btn { margin-right: auto; }
+
+/* The preview: the pictures large on the canvas, the story beside them. */
+.lib-view { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
+.lib-view-head { display: flex; align-items: center; gap: 12px; flex: none; min-width: 0; }
+.lib-view-head strong { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-view-body { display: flex; gap: 16px; flex: 1; min-height: 0; }
+.lib-pics { flex: 1; min-width: 0; background: var(--canvas); border-radius: var(--radius-lg); padding: 12px; }
+.lib-pics.row { display: flex; align-items: stretch; gap: 12px; overflow-x: auto; overflow-y: hidden; }
+.lib-pics.col { overflow-y: auto; overflow-x: hidden; }
+.lib-pics.row .lib-shot { height: 100%; width: auto; flex: none; border-radius: var(--radius); display: block; }
+.lib-pics.row .lib-shot-wait { aspect-ratio: 4 / 5; }
+.lib-pics.col .lib-shot { width: 100%; max-width: 720px; height: auto; margin: 0 auto; border-radius: var(--radius); display: block; }
+.lib-pics.col .lib-shot-wait { aspect-ratio: 3 / 4; }
+.lib-shot-wait { display: flex; align-items: center; justify-content: center; background: var(--surface-card); color: var(--muted); }
+.lib-info { display: flex; flex-direction: column; gap: 16px; width: 260px; flex: none; overflow: auto; min-height: 0; }
+.lib-info section { display: flex; flex-direction: column; gap: 4px; }
+.lib-label { color: var(--muted); font-size: 11px; font-weight: 600; }
+.lib-info p { margin: 0; font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lib-info .lib-fact { font-size: 12px; }
+@media (max-width: 760px) {
+  .lib-view-body { flex-direction: column; }
+  .lib-info { width: auto; max-height: 40%; }
+}

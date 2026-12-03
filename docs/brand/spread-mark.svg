@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Spread</title>
+  <!-- Slip: one disc (radius 21) cut along the seam at x 30–34 and slid 14 units, left half up, right half down.
+       One colour. Ink on light, paper on dark; the style block lets the file follow the system theme as a favicon. -->
+  <style>path{fill:#1d1d1f}@media (prefers-color-scheme:dark){path{fill:#e8e8ea}}</style>
+  <path d="M30 4A21 21 0 0 0 30 46Z"/>
+  <path d="M34 18A21 21 0 0 1 34 60Z"/>
+</svg>

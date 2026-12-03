@@ -1,0 +1,38 @@
+/* Storage dialog: what fills a project's file, and the unused-photo cleanup. */
+
+.storage-card { background: var(--surface-card); border-radius: var(--radius-lg); padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+.storage-head { display: flex; flex-direction: column; gap: 4px; }
+.storage-title { font-size: 12px; font-weight: 600; color: var(--text); }
+
+.storage-total { display: flex; align-items: baseline; gap: 8px; }
+.storage-total-n { font-size: 13px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.storage-total .muted { font-size: 11px; }
+
+.storage-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; background: var(--well); }
+.storage-bar .seg { flex-basis: 0; min-width: 2px; }
+.storage-bar .seg.used, .storage-legend .dot.used { background: var(--accent); }
+.storage-bar .seg.unused, .storage-legend .dot.unused { background: var(--warn); }
+.storage-bar .seg.fonts, .storage-legend .dot.fonts { background: var(--muted); }
+.storage-bar .seg.other, .storage-legend .dot.other { background: var(--muted); opacity: 0.4; }
+
+.storage-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.storage-legend li { display: flex; align-items: center; gap: 8px; }
+.storage-legend .dot { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.storage-legend-label { flex: 1; min-width: 0; color: var(--text-2); }
+.storage-legend-n { color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+.storage-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; max-height: 216px; overflow: auto; }
+.storage-thumb { margin: 0; aspect-ratio: 1; border-radius: var(--radius); overflow: hidden; background: var(--well); }
+.storage-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.storage-thumb-missing { width: 100%; height: 100%; }
+
+.storage-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+.storage-rows li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.storage-row-letter { width: 16px; flex: none; color: var(--muted); font-size: 11px; font-weight: 600; }
+.storage-row-name { flex: 1; min-width: 0; color: var(--text-2); }
+.storage-row-meter { width: 96px; flex: none; height: 4px; border-radius: 2px; background: var(--well); overflow: hidden; }
+.storage-row-meter span { display: block; height: 100%; background: var(--accent); }
+.storage-row-n { width: 64px; flex: none; text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* The summary at the foot of the Photos tab. */
+.storage-link { align-self: flex-start; margin: 0 4px 12px; font-size: 11px; font-variant-numeric: tabular-nums; }
