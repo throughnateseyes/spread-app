@@ -23,7 +23,7 @@ const PRIVATE = ['company', 'src/email/fixtures', 'scripts/test-listings.mjs', '
 const push = process.argv.includes('--push');
 const checkOnly = process.argv.includes('--check');
 
-const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...opts }).trim();
+const sh = (cmd, args, opts = {}) => (execFileSync(cmd, args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...opts }) ?? '').trim();
 const fail = (msg) => {
   console.error(`\n✗ ${msg}`);
   process.exit(1);

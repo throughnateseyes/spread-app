@@ -89,6 +89,36 @@ interface Slot {
   box: Box;
 }
 
+// ---------- screen scale ----------
+
+/**
+ * Keeps the stage's layer bitmaps at the screen's current devicePixelRatio. A media query for the
+ * current ratio fires once when it stops matching; then the layers are resized and redrawn and the
+ * query is re-armed for the new ratio. Returns the cleanup.
+ */
+function watchPixelRatio(stageRef: { current: Konva.Stage | null }): () => void {
+  let mq: MediaQueryList | null = null;
+  const arm = () => {
+    mq?.removeEventListener('change', onChange);
+    mq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    mq.addEventListener('change', onChange);
+  };
+  const onChange = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const stage = stageRef.current;
+    if (stage) {
+      for (const layer of stage.getLayers()) {
+        const c = layer.getCanvas();
+        if (c.getPixelRatio() !== dpr) c.setPixelRatio(dpr);
+      }
+      stage.batchDraw();
+    }
+    arm();
+  };
+  arm();
+  return () => mq?.removeEventListener('change', onChange);
+}
+
 // ---------- view: coalesced writes + animation ----------
 
 let pendingView: ViewState | null = null;
@@ -226,7 +256,11 @@ export default function Canvas() {
   useEffect(() => () => setViewWants(new Map()), []);
   // A picture arrived (batched in assets.ts): redraw. Nodes read their source at draw time, so no React work.
   useEffect(() => subscribeAssets(() => stageRef.current?.batchDraw()), []);
-  const abs = useMemo(() => absoluteBoxes(doc.nodes, layout), [doc.nodes, layout]);
+  // Konva sizes each layer's bitmap for the screen scale it saw at start. Moving the window to a
+  // screen with another scale (or changing the scale in Windows/macOS settings) would leave it drawn
+  // at the old density and stretched (soft), so follow devicePixelRatio and redraw.
+  useEffect(() => watchPixelRatio(stageRef), []);
+  const abs =useMemo(() => absoluteBoxes(doc.nodes, layout), [doc.nodes, layout]);
 
   const [guides, setGuides] = useState<Guides>(NO_GUIDES);
   const [marquee, setMarquee] = useState<Box | null>(null);
