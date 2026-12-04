@@ -118,24 +118,34 @@ const GUIDES = {
   document: { skill: 'spread-document', title: 'Pages', about: 'resumes, one-pagers, flyers, posters, presentation slides, LinkedIn/X banners, thumbnails, business cards, single posts' },
   carousel: { skill: 'spread-carousel', title: 'Carousel', about: 'Instagram carousels and seamless multi-slide posts, design directions and variations' },
   eblast: { skill: 'spread-eblast', title: 'Email', about: 'e-blasts and newsletters built as email boards, exported as inbox-safe HTML' },
+  craft: { skill: 'spread-craft', title: 'Design foundations', about: 'hierarchy and gestalt, color theory, typography, and what stays readable and accessible in each format, with the review loop; the medium guides include it', prompt: 'Design or critique with Spread’s design foundations: hierarchy, color, type and accessibility for the format.' },
 };
+/** Medium guides carry the foundations under them, so every design job reads both. */
+const WITH_CRAFT = new Set(['document', 'carousel', 'eblast']);
+
+async function readSkill(skill) {
+  for (const p of [join(HERE, 'guides', `${skill}.md`), join(REPO_DIR, '.claude', 'skills', skill, 'SKILL.md')]) {
+    try {
+      return (await readFile(p, 'utf8')).replace(/^---\n[\s\S]*?\n---\n+/, '');
+    } catch {
+      // try the next location
+    }
+  }
+  return null;
+}
 
 async function readGuide(topic) {
-  const { skill } = GUIDES[topic];
-  for (const p of [join(HERE, 'guides', `${skill}.md`), join(REPO_DIR, '.claude', 'skills', skill, 'SKILL.md')]) {
-    let guide;
-    try {
-      guide = (await readFile(p, 'utf8')).replace(/^---\n[\s\S]*?\n---\n+/, '');
-    } catch {
-      continue; // try the next location
-    }
-    // Every guide ends with what this user's finished work has taught so far.
-    const notes = await readNotes();
-    return notes
-      ? `${guide}\n\n## This user's design notes\n\nLearned from their finished work and hand edits. Follow them: where they disagree with the defaults above, they decide what is biggest, the ratios between levels and the taste. Spacing values still land on the board's scale: a note that says "about 42pt" becomes the nearest step (48 on a Letter page), and the first time you round one, say so in a line.\n\n${notes}\n`
-      : guide;
+  let guide = await readSkill(GUIDES[topic].skill);
+  if (guide === null) throw new BridgeError(`The ${topic} guide is missing from this install.`);
+  if (WITH_CRAFT.has(topic)) {
+    const craft = await readSkill('spread-craft');
+    if (craft) guide = `${guide}\n\n---\n\n${craft.replace(/^# .*\n+/, '# The foundations (spread-craft)\n\n')}`;
   }
-  throw new BridgeError(`The ${topic} guide is missing from this install.`);
+  // Every guide ends with what this user's finished work has taught so far.
+  const notes = await readNotes();
+  return notes
+    ? `${guide}\n\n## This user's design notes\n\nLearned from their finished work and hand edits. Follow them: where they disagree with the defaults above, they decide what is biggest, the ratios between levels and the taste. Spacing values still land on the board's scale: a note that says "about 42pt" becomes the nearest step (48 on a Letter page), and the first time you round one, say so in a line.\n\n${notes}\n`
+    : guide;
 }
 
 // Results go to Claude as compact JSON: pretty-printing a big board's node tree costs about a third more tokens.
@@ -204,6 +214,7 @@ const server = new McpServer(
   {
     instructions: `Spread is the user's local design canvas (a Figma replacement): carousels, emails, and pages of any size (resumes, posters, slides, banners). These tools drive the running desktop app live — the user sees every change on their canvas and can tweak by hand afterwards. You design and iterate; the user directs and makes the final call.
 ${STACKS}
+CRAFT: decide in order: one job per slide → one lead (at least 1.5x the next size) → value (works in grayscale) → color (neutrals plus one accent, spent on the action) → type (a real scale, tight display, open small caps) → space. spread_guide craft has the foundations (the medium guides include it). Before showing work, look like a designer: spread_lint, then spread_render_slides normal, view 'squint' (the lead wins?) and view 'phone' (every word readable?); 'grayscale' when color carries contrast, 'grid' for a carousel cover.
 STYLES: every board has a spacing scale (get_state returns scale { unit, steps, roles }); every gap and padding is a role name or a step on it, and raw numbers off it snap to the nearest step (reported in snapped) unless the call says spacing: 'free'. Layers the user edited by hand are never snapped. On top of the scale, a project can have named text styles and spacing tokens (spread_list_styles). When it has them, use them: a text child with a role picks up the text style of the same name, set textStyle on other text and space on frames, and to change a type or spacing decision change the style once with spread_save_styles rather than editing layers.
 BRAND: every project uses one brand kit or none (get_state/get_feedback report it). With a brand, call spread_get_brand and design with only its fonts, colors, type scale, spacing and rules; spread_lint flags anything off-brand. With none (a personal project), use no brand's assets. Never switch a project's brand unless the user asks.
 PROJECTS: board tools act on ONE project, the open one; get_state, list_boards and get_feedback name it in project. When the user means a different project, spread_list_projects (ids, names, which is active) → spread_open_project {project: id or name} BEFORE building; it waits until that project is loaded and returns it, and your later calls stay there. To put a row in another project, use spread_move_board (or copy: true) rather than rebuilding it by hand. When the user pastes a .spread path (the project name's right-click menu has "Copy project path"), pass it as is to spread_open_project.
@@ -834,10 +845,12 @@ tool(
   'spread_render_slides',
   {
     title: 'Render slides (look at your work)',
-    description: `Renders slides of one board (active, or boardId) to JPEG images and returns them so you can SEE the result. To compare whole rows use spread_render_overview. Always render after laying out and before exporting: check text legibility and contrast, safe margins, awkward words or faces cut by a seam, crop focal points, alignment across slides. slides = 0-based indices (default all); scale defaults to 0.4 (432px wide for a 1080 slide) — use 0.6–1 to inspect fine typography. Rendering every slide of a long carousel at high scale is large; render a subset when iterating.`,
+    description: `Renders slides of one board (active, or boardId) to JPEG images and returns them so you can SEE the result. To compare whole rows use spread_render_overview. Always render after laying out and before exporting: check text legibility and contrast, safe margins, awkward words or faces cut by a seam, crop focal points, alignment across slides. slides = 0-based indices (default all); scale defaults to 0.4 (432px wide for a 1080 slide) — use 0.6–1 to inspect fine typography. Rendering every slide of a long carousel at high scale is large; render a subset when iterating.
+view = how to look, one designer's question each (the answer says what to look for): 'normal' (default); 'squint' (blurred: whatever still stands out is the real hierarchy, so the slide's one job should win); 'grayscale' (color removed: the lead must still be the strongest light-against-dark contrast, and text must stand clear of what's behind it); 'phone' (the size a phone shows it, ~390pt wide, or 375 for email: every word you need must still be readable); 'grid' (the cover as a profile-grid tile, center 3:4 crop ~130pt wide; slide 1 unless slides are given). The critic pass on a new design is normal + squint + phone; add grayscale when color carries contrast, grid for a cover.`,
     inputSchema: {
       slides: z.array(z.number().int().min(0)).optional(),
       scale: z.number().min(0.1).max(1).optional(),
+      view: z.enum(['normal', 'squint', 'grayscale', 'phone', 'grid']).optional(),
       boardId,
     },
     annotations: { readOnlyHint: true },
@@ -845,7 +858,8 @@ tool(
   handle(async (args) => {
     const r = await rpc('render_slides', args, 180_000);
     const images = r?.images ?? [];
-    const content = [{ type: 'text', text: `Rendered ${images.length} slide(s): ${images.map((i) => i.index + 1).join(', ')} (1-based slide numbers, shown in order).` }];
+    const view = r?.view && r.view !== 'normal' ? ` in the ${r.view} view` : '';
+    const content = [{ type: 'text', text: `Rendered ${images.length} slide(s)${view}: ${images.map((i) => i.index + 1).join(', ')} (1-based slide numbers, shown in order).${r?.look ? ` Look for: ${r.look}` : ''}` }];
     for (const img of images) {
       content.push({ type: 'text', text: `Slide ${img.index + 1}` });
       content.push({ type: 'image', data: img.base64, mimeType: img.mime ?? 'image/jpeg' });
@@ -1199,7 +1213,7 @@ tool(
   'spread_lint',
   {
     title: 'Check layout (lint)',
-    description: `Runs the app's mechanical layout checks on a board (active, or boardId) and returns { issues: [{ severity 'error'|'warn', rule, message, page, ids, keys }], summary }. Rules: off-page, crosses-page (documents) / crosses-seam (carousels), margin (inside the page margins; carousels use 60, which a stack placed at the page inset clears), overflow (text cut off by a fixed-height box), tiny-text, line-length (body lines outside ~25–95 characters), widow (one word alone on a paragraph's last line), baseline (text top off the document baseline grid), contrast (below 4.5:1, or 3:1 for large type, against a solid background), overlap (text blocks colliding), text-style (layers that differ from their style), alignment (left edges 0.5–3 units apart: a near miss; right-aligned blocks are judged by their right edge), spacing (with a baseline grid: stacked gaps off the grid; without one: gaps that differ by ≤2 units), type-system (more than 2 families or 6 sizes), empty-page, soft-photo (a photo enlarged past 115% of its own pixels, or under 150 dpi on a print page: zoom the crop out, shrink the frame or use a larger photo; on boards of every kind). Spacing and hierarchy rules (warnings; each message names the frame, the numbers and the fix): off-scale (a gap or padding not on the board's spacing scale), free-layer (two or more text or frame layers floating outside auto layout on one slide; mark deliberate ones free), uniform-gap (three or more unlike children at one gap, where a stack's gap 'auto' would have grouped them), grouping (a stack inside a stack whose gap is not tighter than the outer one; a heading unit needs at most half), card-padding (a filled or stroked frame whose padding is smaller than its gap), gap-count (more than five distinct gaps on a board), type-steps (two font sizes less than 1.2x apart). On email boards only the spacing rules (not free-layer or type-steps), soft-photo, text-style, repeat, link, narrow-text and the brand rules run; spread_email_html checks the rest. Run it after every build pass and fix every error and every spacing warning before showing the user; other warnings need a reason to stay. Read-only.`,
+    description: `Runs the app's mechanical layout checks on a board (active, or boardId) and returns { issues: [{ severity 'error'|'warn', rule, message, page, ids, keys }], summary }. Rules: off-page, crosses-page (documents) / crosses-seam (carousels), margin (inside the page margins; carousels use 60, which a stack placed at the page inset clears), overflow (text cut off by a fixed-height box), tiny-text, line-length (body lines outside ~25–95 characters), widow (one word alone on a paragraph's last line), baseline (text top off the document baseline grid), contrast (below 4.5:1, or 3:1 for large type, against a solid background), photo-contrast (text over a photo, gradient or see-through shape: the slide is drawn without text and the pixels under each line are measured; it fails when the worst tenth of the line is under target, and the message says whether white or black text would pass, or to add a scrim or move the text), leading (display type above 1.25 line height, body text under 1.3), tracking (small all-caps under +3% letter spacing; big lowercase type with positive tracking), caps-body (three or more lines of all-caps), focal-point (two texts competing to lead a slide, or a lead under 1.4x the next size without a heavier weight), safe-zone (on 9:16 posts, text in the strips Stories, Reels and TikTok cover: top 250, bottom 380, right 140 of the lower half, at 1080 wide), palette (without a brand: three or more distinct accent hues), overlap (text blocks colliding), text-style (layers that differ from their style), alignment (left edges 0.5–3 units apart: a near miss; right-aligned blocks are judged by their right edge), spacing (with a baseline grid: stacked gaps off the grid; without one: gaps that differ by ≤2 units), type-system (more than 2 families or 6 sizes), empty-page, soft-photo (a photo enlarged past 115% of its own pixels, or under 150 dpi on a print page: zoom the crop out, shrink the frame or use a larger photo; on boards of every kind). Spacing and hierarchy rules (warnings; each message names the frame, the numbers and the fix): off-scale (a gap or padding not on the board's spacing scale), free-layer (two or more text or frame layers floating outside auto layout on one slide; mark deliberate ones free), uniform-gap (three or more unlike children at one gap, where a stack's gap 'auto' would have grouped them), grouping (a stack inside a stack whose gap is not tighter than the outer one; a heading unit needs at most half), card-padding (a filled or stroked frame whose padding is smaller than its gap), gap-count (more than five distinct gaps on a board), type-steps (two font sizes less than 1.2x apart). On email boards only the spacing rules (not free-layer or type-steps), soft-photo, text-style, repeat, link, narrow-text, tiny-text (body under 14px or labels under 12px, small on a phone) and the brand rules run; spread_email_html checks the rest. Run it after every build pass and fix every error and every spacing warning before showing the user; other warnings need a reason to stay. Read-only.`,
     inputSchema: { boardId },
     annotations: { readOnlyHint: true },
   },

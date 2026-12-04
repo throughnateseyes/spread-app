@@ -15,7 +15,7 @@ The craft lives in the medium guides: `spread_guide` with `carousel`, `document`
 2. **Brief: one round of questions.** Only what you can't infer. See "Asking".
 3. **Strategy line.** One sentence, back to the user: *who* it's for, *what they should do or feel*, and *the angle*. "Renters scrolling on a Sunday; book a tour this week; the light is the product."
 4. **Direction concepts, before building.** Name each direction and give it one line: the idea, then the one move that carries it. Directions differ in **concept and structure**, not just font or color. Offer them as options on the brief card (see "Asking"), so one answer approves them; if you couldn't (no photos yet), follow with one concept card. Then create each approved row with its name and note right away, so the plan shows on the canvas, and build them. Skip this step only when they asked for one thing or said "just make it".
-5. **Make.** Follow the medium guide: setup, build each direction as its own row with a `note` holding its concept, type in nested stacks on the board's spacing scale (so the user can retune one gap by hand), the Floor (lint, every spacing warning fixed), the Bar, the critic pass.
+5. **Make.** Follow the medium guide: setup, build each direction as its own row with a `note` holding its concept, type in nested stacks on the board's spacing scale (so the user can retune one gap by hand), the Floor (lint, every spacing warning fixed), the Bar, the critic pass with the render views (squint, phone; see the foundations in `spread-craft`).
 6. **Present like a designer.** See "Presenting". End with one decision for the user.
 7. **Iterate on their call.** Follow-ups go to the picked row; reasons become rules (see "Learning").
 

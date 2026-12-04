@@ -24,14 +24,14 @@ export interface LintIssue {
 
 const DEFAULT_MARGIN = 60;
 
-function hexRgb(c: string): [number, number, number, number] | null {
+export function hexRgb(c: string): [number, number, number, number] | null {
   const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(c.trim());
   if (!m) return null;
   const v = parseInt(m[1], 16);
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255, m[2] ? parseInt(m[2], 16) / 255 : 1];
 }
 
-function luminance([r, g, b]: [number, number, number, number]) {
+export function luminance([r, g, b]: [number, number, number, number]) {
   const ch = (v: number) => {
     const s = v / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
@@ -64,6 +64,7 @@ export function lintBoard(doc: Doc, layout: LayoutMap, brand: Brand | null = nul
   if (doc.kind === 'email') {
     lintLinks(doc, issues);
     lintNarrowText(doc, layout, issues);
+    lintEmailText(doc, issues);
     if (brand) lintBrand(doc, brand, 'px', issues);
     return summarize(issues, 'Email layout is checked by spread_email_html.');
   }
@@ -139,6 +140,20 @@ export function lintBoard(doc: Doc, layout: LayoutMap, brand: Brand | null = nul
           add('warn', 'widow', `${label(n)} ends a paragraph with one word on its own line ("${l.text.trim()}").`, [n], p);
       });
     }
+
+    // Line spacing and letter spacing change with size: big type tight, small type open.
+    const display = print ? n.fontSize >= 24 : n.fontSize >= (isDoc ? 40 : 56);
+    const lh = r1(n.lineHeight * 100) / 100;
+    if (lines.length >= 2 && display && n.lineHeight > 1.25)
+      add('warn', 'leading', `${label(n)} is display type (${n.fontSize}${u}) at ${lh} line height, so its lines drift apart. Set big type at 0.95–1.15 so it reads as one shape.`, [n], p);
+    else if (lines.length >= 2 && body && !display && n.lineHeight < 1.3)
+      add('warn', 'leading', `${label(n)} is body text at ${lh} line height, which feels cramped. Body reads best at 1.35–1.6.`, [n], p);
+    if (n.uppercase && n.fontSize <= (print ? 14 : 32) && n.letterSpacing < 3)
+      add('warn', 'tracking', `${label(n)} is small all-caps at ${r1(n.letterSpacing)}% letter spacing. Small caps need air: +5–12%.`, [n], p);
+    else if (!n.uppercase && n.fontSize >= (print ? 36 : 96) && n.letterSpacing > 1)
+      add('warn', 'tracking', `${label(n)} is ${n.fontSize}${u} with +${r1(n.letterSpacing)}% letter spacing, which looks loose at that size. Big type wants 0 to −3%.`, [n], p);
+    if (n.uppercase && lines.length >= 3 && n.text.length > 80)
+      add('warn', 'caps-body', `${label(n)} is ${lines.length} lines of all-caps, which reads slowly. Keep caps for labels and short heads; set this in sentence case.`, [n], p);
 
     // Baseline grid.
     if (baseline > 0) {
@@ -233,6 +248,9 @@ export function lintBoard(doc: Doc, layout: LayoutMap, brand: Brand | null = nul
   const sizes = [...new Set(texts.map((t) => t.n.fontSize))].sort((a, b) => a - b);
   if (sizes.length > 6) add('warn', 'type-system', `${sizes.length} different font sizes (${sizes.join(', ')}); pick a scale of 4–6.`, [], null);
 
+  lintFormat(doc, texts, pageOf, add, label);
+  if (!brand) lintPalette(doc, issues);
+
   lintFreeLayers(doc, abs, issues);
   lintTypeSteps(doc, issues);
 
@@ -240,7 +258,7 @@ export function lintBoard(doc: Doc, layout: LayoutMap, brand: Brand | null = nul
   return summarize(issues);
 }
 
-function summarize(issues: LintIssue[], clean = 'Clean: no layout issues found.') {
+export function summarize(issues: LintIssue[], clean = 'Clean: no layout issues found.') {
   const errors = issues.filter((i) => i.severity === 'error').length;
   const warns = issues.length - errors;
   const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -555,6 +573,156 @@ function lintFreeLayers(doc: Doc, abs: Map<string, Box>, issues: LintIssue[]) {
 }
 
 /** Two font sizes so close (under 1.2x apart) that they read as a mistake rather than two levels. */
+type AddIssue = (severity: LintIssue['severity'], rule: string, message: string, nodes: SceneNode[], page: number | null) => void;
+
+/**
+ * Format and hierarchy: text clear of the buttons Stories, Reels and TikTok draw over tall posts, and
+ * one clear lead per slide (two heads the same size fight; a lead barely bigger than the rest doesn't lead).
+ */
+function lintFormat(doc: Doc, texts: { n: TextNode; b: Box }[], pageOf: (b: Box) => number, add: AddIssue, label: (n: SceneNode) => string) {
+  const W = doc.slideWidth;
+  const H = doc.slideHeight;
+  const print = doc.kind === 'document' && doc.page?.units !== 'px';
+  if (print) return;
+  const k = W / 1080;
+
+  // Tall 9:16 posts: the platform's own UI sits on top of these strips.
+  if (H / W >= 1.7) {
+    const zone = { top: 250 * k, bottom: 380 * k, right: 140 * k };
+    for (const { n, b } of texts) {
+      const p = pageOf(b);
+      const px = b.x - p * W;
+      const hits: string[] = [];
+      if (b.y < zone.top) hits.push(`the top ${Math.round(zone.top)}px (profile name, progress bar)`);
+      if (b.y + b.h > H - zone.bottom) hits.push(`the bottom ${Math.round(zone.bottom)}px (caption, reply bar, audio)`);
+      else if (px + b.w > W - zone.right && b.y + b.h > H * 0.45) hits.push(`the right ${Math.round(zone.right)}px of the lower half (like, comment, share)`);
+      if (hits.length) add('warn', 'safe-zone', `${label(n)} is in ${hits.join(' and ')}, where Stories, Reels and TikTok draw their own buttons and text.`, [n], p);
+    }
+  }
+
+  // One lead per slide (carousels and screen pages; a print page of body copy has no single lead).
+  const parentOf = new Map<string, string | null>();
+  walk(doc.nodes, (n, parent) => {
+    parentOf.set(n.id, parent?.id ?? null);
+  });
+  const byPage = new Map<number, { n: TextNode; b: Box }[]>();
+  for (const t of texts) byPage.set(pageOf(t.b), [...(byPage.get(pageOf(t.b)) ?? []), t]);
+  const what = doc.kind === 'document' ? 'Page' : 'Slide';
+  for (const [p, list] of byPage) {
+    if (list.length < 2) continue;
+    const top = Math.max(...list.map((t) => t.n.fontSize));
+    if (top < 40 * k) continue;
+    const leads = list.filter((t) => t.n.fontSize >= top * 0.92);
+    if (leads.length >= 2) {
+      // Equal items in one stack are a list (similarity), not a fight.
+      const parents = new Set(leads.map((t) => parentOf.get(t.n.id)));
+      if (parents.size === 1 && [...parents][0]) continue;
+      add('warn', 'focal-point', `${what} ${p + 1} has ${leads.length} texts competing to lead (${leads.map((t) => `${label(t.n)} ${t.n.fontSize}`).join(', ')}). Give one the lead, at least 1.5× the rest, or merge them.`, leads.map((t) => t.n), p);
+      continue;
+    }
+    if (list.length < 3) continue;
+    const lead = leads[0];
+    const next = list.filter((t) => t !== lead).sort((a, b) => b.n.fontSize - a.n.fontSize)[0];
+    const ratio = lead.n.fontSize / next.n.fontSize;
+    // A much heavier weight leads without the size jump.
+    if (ratio < 1.4 && lead.n.fontWeight < next.n.fontWeight + 200)
+      add('warn', 'focal-point', `${what} ${p + 1}'s lead ${label(lead.n)} (${lead.n.fontSize}) is only ${ratio.toFixed(2)}× the next size (${label(next.n)}, ${next.n.fontSize}). A lead reads at a glance at 1.5× or more, or much heavier.`, [lead.n, next.n], p);
+  }
+}
+
+function hsl([r, g, b]: [number, number, number, number]): [number, number, number] {
+  const [R, G, B] = [r / 255, g / 255, b / 255];
+  const max = Math.max(R, G, B);
+  const min = Math.min(R, G, B);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === R ? (G - B) / d + (G < B ? 6 : 0) : max === G ? (B - R) / d + 2 : (R - G) / d + 4;
+  return [h * 60, s, l];
+}
+
+/**
+ * Color discipline without a brand: neutrals plus one accent (60-30-10), two at most. Counts the
+ * distinct hues in text, shapes, gradients and backgrounds (photos aside), grouping near hues.
+ */
+function lintPalette(doc: Doc, issues: LintIssue[]) {
+  const found: { h: number; hex: string; n: SceneNode | null }[] = [];
+  const note = (hex: string | null | undefined, n: SceneNode | null) => {
+    const rgb = hex ? hexRgb(hex) : null;
+    if (!rgb || rgb[3] < 0.3) return;
+    const [h, s, l] = hsl(rgb);
+    if (s < 0.25 || l < 0.12 || l > 0.9) return;
+    found.push({ h, hex: hex!.slice(0, 7).toUpperCase(), n });
+  };
+  const paint = (f: Paint | null | undefined, n: SceneNode) => {
+    if (!f) return;
+    if (f.kind === 'solid') note(f.color, n);
+    else if (f.kind === 'linear' || f.kind === 'radial') (note(f.from, n), note(f.to, n));
+    else f.points.forEach((pt) => note(pt.color, n));
+  };
+  note(doc.background, null);
+  doc.slides.forEach((sl) => note(sl.background, null));
+  walk(doc.nodes, (n) => {
+    if (!n.visible) return false;
+    if (n.type === 'text') {
+      note(n.fill, n);
+      n.spans?.forEach((sp) => note(sp.fill, n));
+    } else if (n.type === 'rect' || n.type === 'ellipse' || n.type === 'frame') {
+      paint(n.fill, n);
+      if (n.strokeWidth > 0) note(n.stroke, n);
+    }
+  });
+  if (found.length < 3) return;
+  // Group hues closer than 25° (around the wheel).
+  const sorted = [...found].sort((a, b) => a.h - b.h);
+  const groups: (typeof found)[] = [];
+  for (const f of sorted) {
+    const g = groups[groups.length - 1];
+    if (g && f.h - g[g.length - 1].h < 25) g.push(f);
+    else groups.push([f]);
+  }
+  if (groups.length > 1 && sorted[0].h + 360 - sorted[sorted.length - 1].h < 25) groups[0].push(...groups.pop()!);
+  if (groups.length < 3) return;
+  const nodes = [...new Map(found.filter((f) => f.n).map((f) => [f.n!.id, f.n!])).values()];
+  issues.push({
+    severity: 'warn',
+    rule: 'palette',
+    message: `${groups.length} different accent hues (${groups.map((g) => g[0].hex).join(', ')}). Strong palettes are neutrals plus one accent, two at most: about 60% background, 30% supporting tone, 10% accent, with the accent saved for what should be seen or tapped first.`,
+    page: null,
+    ids: nodes.map((n) => n.id),
+    keys: nodes.map((n) => n.key ?? null),
+  });
+}
+
+/**
+ * Email text has to survive a phone: most clients show a 600px email at about 375px wide. Body copy
+ * under 14px and short labels under 12px, each summed up in one issue grouped by size.
+ */
+function lintEmailText(doc: Doc, issues: LintIssue[]) {
+  const body = new Map<number, TextNode[]>();
+  const labels = new Map<number, TextNode[]>();
+  walk(doc.nodes, (n) => {
+    if (!n.visible) return false;
+    if (n.type !== 'text' || !n.text.trim()) return;
+    const isBody = n.text.length > 60 || n.text.includes('\n');
+    const [map, min] = isBody ? [body, 14] : [labels, 12];
+    if (n.fontSize < min) map.set(n.fontSize, [...(map.get(n.fontSize) ?? []), n]);
+  });
+  const name = (n: TextNode) => (n.key ? n.key : `"${n.text.slice(0, 24).replace(/\n/g, ' ')}${n.text.length > 24 ? '…' : ''}"`);
+  const list = (m: Map<number, TextNode[]>) =>
+    [...m.entries()]
+      .sort((x, y) => x[0] - y[0])
+      .map(([size, ns]) => `${size}px: ${[...new Set(ns.map(name))].slice(0, 5).join(', ')}${ns.length > 5 ? ` and ${ns.length - 5} more` : ''}`)
+      .join('; ');
+  const push = (m: Map<number, TextNode[]>, message: string) => {
+    const nodes = [...m.values()].flat();
+    if (nodes.length) issues.push({ severity: 'warn', rule: 'tiny-text', message: `${message} (${list(m)}).`, page: null, ids: nodes.map((n) => n.id), keys: nodes.map((n) => n.key ?? null) });
+  };
+  push(body, `${[...body.values()].flat().length} body text layer(s) under 14px, small on a phone, where a 600px email shows at about 375px wide. Body reads best at 16px, 14px at least`);
+  push(labels, `${[...labels.values()].flat().length} short label(s) under 12px, too small to read on a phone. Labels and meta lines at 12–13px are fine`);
+}
+
 function lintTypeSteps(doc: Doc, issues: LintIssue[]) {
   const bySize = new Map<number, TextNode[]>();
   walk(doc.nodes, (n) => {

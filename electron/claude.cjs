@@ -116,7 +116,7 @@ async function status() {
 async function extensionFile() {
   if (app.isPackaged) return path.join(process.resourcesPath, 'Spread.mcpb');
   const out = path.join(ROOT, 'release', 'Spread.mcpb');
-  const sources = [path.join(ROOT, 'mcp', 'server.mjs'), ...['spread-director', 'spread-document', 'spread-carousel', 'spread-eblast'].map((s) => path.join(ROOT, '.claude', 'skills', s, 'SKILL.md'))];
+  const sources = [path.join(ROOT, 'mcp', 'server.mjs'), ...['spread-director', 'spread-document', 'spread-carousel', 'spread-eblast', 'spread-craft'].map((s) => path.join(ROOT, '.claude', 'skills', s, 'SKILL.md'))];
   const mtime = (p) => (fs.existsSync(p) ? fs.statSync(p).mtimeMs : 0);
   if (sources.some((s) => mtime(s) > mtime(out))) {
     // Electron doubles as Node here, so this works without node on PATH.

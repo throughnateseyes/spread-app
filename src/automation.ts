@@ -17,10 +17,19 @@ import { makeEffect } from './effects';
 import { normalizePaint } from './gradients';
 import { assetStats, clearAssets, isFontFile, isHeic, isImageFile, registerFont, registerImage, guessMime } from './assets';
 import { applyArrange, arrangeBoxes, ARRANGE_MODES, type ArrangeMode } from './arrange';
-import { exportSlides, renderBoardStripBase64, renderSlidesBase64 } from './exporter';
+import { exportSlides, renderBoardStripBase64, renderSlidesBase64, type RenderView } from './exporter';
+
+/** What to look for in each render view (returned with the images). */
+const VIEW_LOOK: Record<Exclude<RenderView, 'normal'>, string> = {
+  squint: 'Blurred like a squint. The first thing you notice should be the one thing the slide is for (the headline or the photo), then the next level. If a logo, a decoration or two things at once win, fix the hierarchy (size, weight, contrast, space), not the copy.',
+  grayscale: 'Color removed. The lead must still be the strongest light-against-dark contrast, and text must stand clear of what is behind it. If parts merge into one gray, the colors were doing the work: change lightness, not hue.',
+  phone: 'Shown at the size a phone shows it. Every word you need must be readable here: small labels, meta lines and prices most of all. If you have to strain, make it bigger or cut it.',
+  grid: 'The cover as a profile-grid tile (center 3:4 crop, about 130pt wide). It should read as one bold idea at a glance: one shape, one short line at most. Fine print and edge content vanish here.',
+};
 import { exportPdf } from './pdf';
 import { describeBoardEdits, filterChanges, timeAgo } from './history';
-import { lintBoard } from './lint';
+import { lintBoard, summarize, type LintIssue } from './lint';
+import { lintPhotoContrast } from './legibility';
 import { compareOverlay, overlayFromBoard, overlayFromLibrary, overlayFromPath, overlaySummary, patchOverlay, removeOverlay } from './overlay';
 import { photoCell } from './importer';
 import { fieldNamed, photoFields, repeatHost, setRows, startRepeat, stopRepeat } from './repeat';
@@ -2000,7 +2009,10 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
   async render_slides(p) {
     const n = useStore.getState().doc.slides.length;
     const idx: number[] = (p.slides?.length ? p.slides : [...Array(n).keys()]).filter((i: number) => i >= 0 && i < n);
-    return { images: await renderSlidesBase64(idx, p.scale ?? 0.4) };
+    const view: RenderView = ['squint', 'grayscale', 'phone', 'grid'].includes(p.view) ? p.view : 'normal';
+    // The grid tile is the cover's job: slide 1 unless slides were named.
+    const which = view === 'grid' && !p.slides?.length ? [0] : idx;
+    return { view, images: await renderSlidesBase64(which, p.scale ?? 0.4, undefined, view), ...(view !== 'normal' ? { look: VIEW_LOOK[view] } : {}) };
   },
 
   async export_slides(p) {
@@ -2021,10 +2033,20 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
     return { folder, files: files.map((f) => f.name) };
   },
 
-  lint() {
+  async lint() {
     const s = useStore.getState();
     const d = s.doc;
-    return { boardId: d.id, brand: activeBrand()?.name ?? null, ...lintBoard(d, currentLayout(), activeBrand(), s.project) };
+    const layout = currentLayout();
+    const base = lintBoard(d, layout, activeBrand(), s.project);
+    // Text over photos and gradients needs the pixels: draw the slides without text and measure.
+    let photo: LintIssue[] = [];
+    try {
+      photo = await lintPhotoContrast(d, layout);
+    } catch {
+      // The canvas isn't ready (or the render failed): the rest of the check still stands.
+    }
+    const out = photo.length ? summarize([...base.issues, ...photo]) : base;
+    return { boardId: d.id, brand: activeBrand()?.name ?? null, ...out };
   },
 
   list_styles() {

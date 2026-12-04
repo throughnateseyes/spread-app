@@ -182,13 +182,14 @@ function render(layer: Konva.Layer, region: Box, pixelRatio: number, format: 'pn
 }
 
 /** Renders slides to canvases with full-res photos. `each` receives (slideIndex, canvas). */
-async function renderSlides(indices: number[], pixelRatio: number, format: 'png' | 'jpeg', fullRes: boolean, each: (i: number, c: HTMLCanvasElement) => Promise<void>) {
+/** `prepare` runs once on the offscreen copy before anything is drawn (to hide layers in it, say). */
+async function renderSlides(indices: number[], pixelRatio: number, format: 'png' | 'jpeg', fullRes: boolean, each: (i: number, c: HTMLCanvasElement) => Promise<void>, prepare?: (layer: Konva.Layer) => void) {
   // Full resolution decodes each slide's photos from their bytes below; previews only otherwise.
-  if (!fullRes) return withPreviews(() => renderSlidesNow(indices, pixelRatio, format, false, each));
-  return renderSlidesNow(indices, pixelRatio, format, true, each);
+  if (!fullRes) return withPreviews(() => renderSlidesNow(indices, pixelRatio, format, false, each, prepare));
+  return renderSlidesNow(indices, pixelRatio, format, true, each, prepare);
 }
 
-async function renderSlidesNow(indices: number[], pixelRatio: number, format: 'png' | 'jpeg', fullRes: boolean, each: (i: number, c: HTMLCanvasElement) => Promise<void>) {
+async function renderSlidesNow(indices: number[], pixelRatio: number, format: 'png' | 'jpeg', fullRes: boolean, each: (i: number, c: HTMLCanvasElement) => Promise<void>, prepare?: (layer: Konva.Layer) => void) {
   await quiesce();
   const s = useStore.getState();
   const W = s.doc.slideWidth;
@@ -196,6 +197,7 @@ async function renderSlidesNow(indices: number[], pixelRatio: number, format: 'p
   const o = activeOrigin();
   const reach = blurReach(s.doc.nodes);
   await withOffscreenLayer(async (layer) => {
+    prepare?.(layer);
     const cache = new Map<string, ImageBitmap>();
     try {
       for (const i of indices) {
@@ -304,12 +306,75 @@ async function boardCanvas(maxSide: number): Promise<{ canvas: HTMLCanvasElement
   return withOffscreenLayer(async (layer) => ({ canvas: render(layer, { x: o.x, y: o.y, w: W, h: H }, ratio, 'jpeg'), ratio }), stripRegion());
 }
 
-/** Base64 JPEG renders for automation (Claude looks at these). */
-export async function renderSlidesBase64(indices: number[], scale = 0.4, boardId?: string): Promise<{ index: number; mime: string; base64: string }[]> {
+/**
+ * How Claude looks at a render. Each one answers one designer's question:
+ * - normal: the slide as it is.
+ * - squint: blurred, the way a designer squints. Whatever still stands out is the real hierarchy.
+ * - grayscale: color removed, so only light against dark is left (value structure, contrast).
+ * - phone: the size a phone actually shows it (a feed post is ~390pt wide; an email ~375): is the small text still readable?
+ * - grid: the cover as a profile-grid tile (center 3:4 crop, ~130pt wide): does it read as a thumbnail?
+ */
+export type RenderView = 'normal' | 'squint' | 'grayscale' | 'phone' | 'grid';
+
+function viewed(c: HTMLCanvasElement, view: RenderView): HTMLCanvasElement {
+  if (view === 'normal' || view === 'phone') return c;
+  const src = c;
+  if (view === 'grid') {
+    // Instagram's profile grid shows the middle of a post at 3:4.
+    const want = c.height * 0.75;
+    const cw = Math.min(c.width, want);
+    const ch = cw === want ? c.height : Math.min(c.height, c.width / 0.75);
+    const out = document.createElement('canvas');
+    const w = 130;
+    out.width = w;
+    out.height = Math.round((w * ch) / cw);
+    const ctx = out.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, (c.width - cw) / 2, (c.height - ch) / 2, cw, ch, 0, 0, out.width, out.height);
+    return out;
+  }
+  const out = document.createElement('canvas');
+  out.width = src.width;
+  out.height = src.height;
+  const ctx = out.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, out.width, out.height);
+  // A squint softens detail to about a hundredth of the slide's width; text becomes shapes.
+  ctx.filter = view === 'squint' ? `blur(${Math.max(2, Math.round(src.width / 90))}px)` : 'grayscale(1)';
+  ctx.drawImage(src, 0, 0);
+  return out;
+}
+
+/** Base64 JPEG renders for automation (Claude looks at these). See RenderView for `view`. */
+export async function renderSlidesBase64(indices: number[], scale = 0.4, boardId?: string, view: RenderView = 'normal'): Promise<{ index: number; mime: string; base64: string }[]> {
   useBoard(boardId);
+  const d = useStore.getState().doc;
+  // Phone and grid views fix their own size; the others use the scale asked for.
+  const k = view === 'phone' ? (d.kind === 'email' ? 375 : 390) / d.slideWidth : view === 'grid' ? Math.min(1, 520 / d.slideWidth) : scale;
   const out: { index: number; mime: string; base64: string }[] = [];
-  await renderSlides(indices, scale, 'jpeg', false, async (i, c) => {
-    out.push({ index: i, mime: 'image/jpeg', base64: c.toDataURL('image/jpeg', 0.85).split(',')[1] });
+  await renderSlides(indices, k, 'jpeg', false, async (i, c) => {
+    out.push({ index: i, mime: 'image/jpeg', base64: viewed(c, view).toDataURL('image/jpeg', 0.85).split(',')[1] });
   });
+  return out;
+}
+
+/**
+ * The active board's slides drawn with the given layers hidden (all text, for the photo contrast check),
+ * as pixels. Preview-resolution photos, `scale` × slide size. Keyed by slide index.
+ */
+export async function renderBackdrops(indices: number[], hideIds: Set<string>, scale: number): Promise<Map<number, ImageData>> {
+  const out = new Map<number, ImageData>();
+  await renderSlides(
+    indices,
+    scale,
+    'png',
+    false,
+    async (i, c) => {
+      out.set(i, c.getContext('2d')!.getImageData(0, 0, c.width, c.height));
+    },
+    (layer) => {
+      for (const n of layer.find((k: Konva.Node) => hideIds.has(k.id()))) n.visible(false);
+    },
+  );
   return out;
 }

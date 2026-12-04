@@ -32,7 +32,7 @@ Every tool carries MCP safety hints: looking tools are marked read-only, and onl
 | Tool | What it does |
 | --- | --- |
 | `spread_launch` | Start the app if it isn't running |
-| `spread_guide` | The design workflow and quality bar for a medium (`document`, `carousel`, `eblast`); the same text as the skills. Also offered as the prompts `spread-document`, `spread-carousel`, `spread-eblast` |
+| `spread_guide` | The design workflow and quality bar for a medium (`document`, `carousel`, `eblast`), with the design foundations (`craft`: hierarchy, gestalt, color, type, accessibility by format) attached; the same text as the skills. Also offered as the prompts `spread-document`, `spread-carousel`, `spread-eblast`, `spread-craft` |
 | `spread_get_state` | One board: slides, node tree with absolute boxes, selection, the photos placed on it (with `photoCount` and `unusedPhotoCount` for the tray), the board's spacing `scale` (`unit`, `steps`, `roles`), plus the rows (all of them up to 12; past that the active row, 3 either side and rows whose status changed since Claude's last change, with `boardCount`). `detail: 'outline'` trims the tree to ids, names and boxes, with each auto layout frame's `layout`, `gap` and `gapRole`; `detail: 'summary'` gives only the top-level layers and counts |
 | `spread_list_links` | Every link on a board, with empty, placeholder and invalid ones flagged |
 | `spread_wrap_nodes` | Wrap existing layers in auto layout without rebuilding them. Claude's wrap keeps the hierarchy: nested stacks split at the bigger gaps, each gap on the scale; `flat: true` gives one frame with one even gap, like Shift+A |
@@ -48,11 +48,11 @@ Every tool carries MCP safety hints: looking tools are marked read-only, and onl
 | `spread_delete_nodes` | Delete layers by id or `key` |
 | `spread_set_document` | Board name, slide size, slide count, background, per-slide backgrounds, layout grid, `spaceUnit` (the spacing scale's base); page margins and baseline grid on document boards |
 | `spread_select` | Select layers in the app |
-| `spread_render_slides` | Render one board's slides as images so Claude can check its work |
+| `spread_render_slides` | Render one board's slides as images so Claude can check its work. `view` looks the way a designer does: `squint` (blurred: what leads?), `grayscale` (light against dark only), `phone` (real phone size: is every word readable?), `grid` (the cover as a profile-grid tile) |
 | `spread_export_slides` | Write one board's slides as PNG or JPEG files to a folder (1x, 2x or 3x) |
 | `spread_export_pdf` | Write a board as a PDF with real, selectable text and embedded fonts (one page per page/slide; photos at 300 dpi). Emails print as one long page or US Letter pages, with clickable links |
 | `spread_pdf_text` | Read a PDF's text per page in reading order, the way an applicant-tracking system or screen reader sees it |
-| `spread_lint` | The app's layout checks: off-page, crosses-page, margin, overflow, tiny text, line length, widows, baseline, contrast, overlap, alignment near-misses, spacing, type sprawl, empty pages, and the spacing system: `off-scale`, `free-layer`, `uniform-gap`, `grouping`, `card-padding`, `gap-count`, `type-steps`. With a project brand, also `brand-font`, `brand-color` and `brand-scale` |
+| `spread_lint` | The app's layout checks: off-page, crosses-page, margin, overflow, tiny text, line length, widows, baseline, contrast, overlap, alignment near-misses, spacing, type sprawl, empty pages, contrast of text over photos and gradients (`photo-contrast`, measured from the pixels, with a passing shade of the same color when there is one), line and letter spacing by size (`leading`, `tracking`, `caps-body`), one lead per slide (`focal-point`), Stories/Reels/TikTok keep-out zones (`safe-zone`), accent discipline without a brand (`palette`), and the spacing system: `off-scale`, `free-layer`, `uniform-gap`, `grouping`, `card-padding`, `gap-count`, `type-steps`. With a project brand, also `brand-font`, `brand-color` and `brand-scale` |
 | `spread_batch` | Several methods in one call, stopping at the first error (fewer round trips and permission prompts); rendered images come back as images |
 | `spread_list_brands` | The brand kits in the library and which one the project uses |
 | `spread_get_brand` | A brand kit in full: colors and roles, fonts and roles, type scale, spacing, voice, rules |

@@ -5,6 +5,8 @@ description: Design, explore and export Instagram carousels in the Spread app us
 
 # Spread carousel workflow
 
+**Foundations.** Under this guide sits `spread-craft`: hierarchy and gestalt, color, typography, and what stays readable in each format, with the review loop that checks them. `spread_guide` appends it; if you loaded this as a skill, load `spread-craft` too.
+
 Spread is the user's local carousel studio. The `spread_*` tools drive the running app live while the user watches.
 
 **Roles.** You are the designer: you read the brief, compose directions, critique your own work hard, and iterate. The user is the creative director: they pick, reject, finish (lock), comment and make the final hand tweaks. Bring them a few strong, genuinely different options, not many safe ones. Never fight their hand edits.
@@ -161,7 +163,7 @@ Answer each in one sentence while looking at the render. A board must pass five 
 
 1. Brief and photos (§1). Pick a sequence of moves (§2): write it down as `1 Type cover · 2 Bridge · 3 Hero · 4 Punch-in · 5–6 Panorama · 7 Finale`.
 2. `spread_create_board { name, note, slideCount, background }` (or reuse an empty active board), `spread_set_document { boardId, slideBackgrounds }` for color slides, then **one** `spread_add_nodes { boardId, nodes }` with every keyed layer: photos marked `free`, type in placed stacks.
-3. `spread_lint { boardId }` and `spread_render_slides { boardId, scale: 0.5 }` (one `spread_batch`). Fix the Floor. Score the Bar honestly. Iterate with `spread_update_nodes` until it passes; two or three passes is normal.
+3. `spread_lint { boardId }` and `spread_render_slides { boardId, scale: 0.5 }`, then the same with `view: 'squint'` and `view: 'phone'` (one `spread_batch`). Fix the Floor. Score the Bar honestly: in the squint the lead must win; at phone size every word you need must read. Iterate with `spread_update_nodes` until it passes; two or three passes is normal.
 4. Point the user at anything they should eyeball by hand (`spread_select`), say what to look at, then export when they're happy (§7).
 
 ### B. Directions (ideation)
@@ -182,7 +184,7 @@ The builder grading its own work is how generic designs get approved. Get a seco
 
 - **If you can start a subagent** (Claude Code's Agent/Task tool), start one with this prompt, filling in the brackets:
 
-  > You are a creative director who has seen ten thousand real-estate and lifestyle carousels and is tired of generic ones. Be blunt. Brief: [facts, goal, brand]. For each board id in [ids], call `spread_render_overview { boardIds: [id], maxSide: 2000 }` and `spread_render_slides { boardId: id, scale: 0.4 }`, and read the board's note from `spread_get_state { boardId: id, detail: 'summary' }`. Score each board against this Bar, one sentence per question: [paste §4 questions and the "never ship" list]. Also say: does the note match what the render shows? Are the boards structurally different from each other, or the same layout restyled? Return per board: pass/fail per question, the single biggest problem, and one concrete fix. When the problem is spacing or grouping, give the fix as stacks, roles and gaps ("put kicker and headline in their own stack at related; raise the gap to the CTA to section"), not coordinates; otherwise give sizes, crops or the move to swap. Don't edit anything.
+  > You are a creative director who has seen ten thousand real-estate and lifestyle carousels and is tired of generic ones. Be blunt. Brief: [facts, goal, brand]. For each board id in [ids], call `spread_render_overview { boardIds: [id], maxSide: 2000 }`, `spread_render_slides { boardId: id, scale: 0.4 }`, the same with `view: 'squint'` and with `view: 'phone'`, and `view: 'grid'` for the cover, and read the board's note from `spread_get_state { boardId: id, detail: 'summary' }`. Score each board against this Bar, one sentence per question: [paste §4 questions and the "never ship" list]. Also say: does the note match what the render shows? Are the boards structurally different from each other, or the same layout restyled? Return per board: pass/fail per question, the single biggest problem, and one concrete fix. When the problem is spacing or grouping, give the fix as stacks, roles and gaps ("put kicker and headline in their own stack at related; raise the gap to the CTA to section"), not coordinates; otherwise give sizes, crops or the move to swap. Don't edit anything.
 
 - **Otherwise** (for example in Claude Desktop), do it yourself as a separate, explicit step: re-render, read only the brief and the Bar, and write the critique before looking at your own notes. Assume each board is weaker than you think.
 

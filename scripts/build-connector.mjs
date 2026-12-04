@@ -44,7 +44,7 @@ cpSync(join(pdfjs, 'package.json'), join(pdfjsOut, 'package.json'));
 for (const f of ['pdf.mjs', 'pdf.worker.mjs']) cpSync(join(pdfjs, 'legacy', 'build', f), join(pdfjsOut, 'legacy', 'build', f));
 
 // 2. Design guides, the same text as the Claude Code skills.
-for (const skill of ['spread-director', 'spread-document', 'spread-carousel', 'spread-eblast']) {
+for (const skill of ['spread-director', 'spread-document', 'spread-carousel', 'spread-eblast', 'spread-craft']) {
   cpSync(join(ROOT, '.claude', 'skills', skill, 'SKILL.md'), join(STAGE, 'server', 'guides', `${skill}.md`));
 }
 cpSync(join(ROOT, 'connector', 'icon.png'), join(STAGE, 'icon.png'));
