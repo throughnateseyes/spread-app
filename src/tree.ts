@@ -244,6 +244,7 @@ export function cloneBoard(b: Doc, name?: string): Doc {
   c.status = null; // a copy starts undecided
   c.statusReason = null;
   delete c.finished; // a copy is open to edit: only the row the user finished is locked
+  delete c.performance; // the numbers belong to the post that went up, not to a copy of it
   c.createdAt = Date.now();
   c.slides = c.slides.map((s) => ({ ...s, id: uid() }));
   c.nodes = c.nodes.map((n) => cloneWithNewIds(n));

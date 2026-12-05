@@ -14,6 +14,9 @@ import { askSaveToLibrary } from './LibraryDialogs';
 import { finishBoard, finishedDate, reopenBoard } from '../library';
 import { openListingCards } from './ListingCardsDialog';
 import { REASON_SEP, splitReasons } from '../taste';
+import { addFormatRows, formatLabel } from '../formatRows';
+import { FORMAT_IDS, type FormatId } from '../formats';
+import { numbersLine } from '../performance';
 
 // HTML chrome around every board on the canvas: a quiet header row (row letter, name, note,
 // pick / reject, Finish or the finished chip, one actions menu) and, for carousels, slide numbers
@@ -24,6 +27,19 @@ type Status = 'picked' | 'rejected';
 /** Row letter shown in the header chip: A, B, … Z, AA, AB, … (by position, top row = A). */
 export function rowLetter(i: number): string {
   return i < 26 ? String.fromCharCode(65 + i) : rowLetter(Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26));
+}
+
+/** Lays a carousel out again as a Story, Reel cover and/or email header, in new rows right below it. */
+function makeFormats(id: string, formats: FormatId[]) {
+  const s = useStore.getState();
+  const i = s.project.boards.findIndex((b) => b.id === id);
+  try {
+    const made = addFormatRows(id, formats, { activate: true });
+    const notes = made.flatMap((m) => m.notes);
+    s.toast(`${made.map((m) => formatLabel(m.format)).join(', ')} made below row ${rowLetter(i)}. A first layout: check it before posting.${notes.length ? ` ${notes[0]}` : ''}`, 'success');
+  } catch (e) {
+    s.toast((e as Error).message ?? String(e), 'error');
+  }
 }
 
 /** Toggles a board's verdict (picking a rejected row un-rejects it, and vice versa). */
@@ -294,6 +310,17 @@ const BoardChrome = memo(function BoardChrome({
 
   const activate = () => s().setActiveBoard(board.id);
   const zoomTo = () => zoomToRow(board.id);
+  // Instagram posts: carousels and screen-size pages can be made into other formats and given their numbers.
+  const social = board.kind === 'carousel' || (board.kind === 'document' && board.page?.units === 'px');
+  const numbers = () => (activate(), s().set({ modal: 'post-numbers' }));
+  const formatItems: MenuItem[] = social
+    ? [
+        null,
+        ...FORMAT_IDS.map((f) => ({ label: `Make ${f === 'email-header' ? 'an email header' : `a ${formatLabel(f)}`}`, fn: () => makeFormats(board.id, [f]) })),
+        { label: 'Make all three', fn: () => makeFormats(board.id, FORMAT_IDS) },
+        { label: board.performance ? 'Edit Instagram numbers…' : 'Add Instagram numbers…', fn: numbers },
+      ]
+    : [];
   const openMenu = (e: React.MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setMenu(menu ? null : { x: r.left, y: r.bottom + 4 });
@@ -333,6 +360,7 @@ const BoardChrome = memo(function BoardChrome({
     { label: 'Zoom to row', kbd: 'Shift+3', fn: zoomTo },
     ...(board.kind === 'carousel' ? [{ label: 'Preview', fn: () => (activate(), s().set({ modal: 'preview' })) }] : []),
     { label: 'Duplicate as variation', kbd: `${MOD}+Alt+D`, fn: () => s().duplicateBoard(board.id) },
+    ...formatItems,
     ...(isElectron
       ? [
           // The only row can't leave: a project always keeps one.
@@ -376,6 +404,7 @@ const BoardChrome = memo(function BoardChrome({
   const finishedItems: MenuItem[] = [
     { label: 'Duplicate to edit', fn: () => duplicateRow(board.id) },
     { label: 'Reopen', fn: () => reopenBoard(board.id) },
+    ...formatItems,
   ];
 
   return (
@@ -442,6 +471,13 @@ const BoardChrome = memo(function BoardChrome({
               </button>
             </Tooltip>
           ))}
+        {board.performance && (
+          <Tooltip label="How it did on Instagram. Click to update the numbers.">
+            <button className="board-perf" onMouseDown={(e) => e.stopPropagation()} onClick={numbers}>
+              {numbersLine(board.performance)}
+            </button>
+          </Tooltip>
+        )}
         {finished ? (
           <Tooltip label={finished.why ? `Locked · ${finished.why}` : 'Locked. Duplicate it to edit, or reopen it.'} disabled={!!finishedMenu}>
             <button

@@ -99,7 +99,7 @@ interface State {
   dirty: boolean;
   toasts: Toast[];
   /** Modal currently open. */
-  modal: null | 'export' | 'pdf' | 'preview' | 'arrange' | 'shortcuts' | 'new-board' | 'claude' | 'brands' | 'library' | 'repeat' | 'styles' | 'inbox' | 'storage' | 'taste';
+  modal: null | 'export' | 'pdf' | 'preview' | 'arrange' | 'shortcuts' | 'new-board' | 'claude' | 'brands' | 'library' | 'repeat' | 'styles' | 'inbox' | 'storage' | 'taste' | 'post-numbers';
   leftTab: 'layers' | 'photos' | 'rows' | 'history';
   /** The Home screen covers the editor (desktop app). */
   homeOpen: boolean;
@@ -134,7 +134,7 @@ interface State {
   moveBoard: (id: string, dir: -1 | 1) => void;
   /** Moves a board so it ends up at `index` (0 = the top row), in one undo step. */
   moveBoardTo: (id: string, index: number) => void;
-  updateBoard: (id: string, patch: Partial<Pick<Doc, 'name' | 'note' | 'status' | 'statusReason' | 'email' | 'finished' | 'tags'>>) => void;
+  updateBoard: (id: string, patch: Partial<Pick<Doc, 'name' | 'note' | 'status' | 'statusReason' | 'email' | 'finished' | 'tags' | 'performance'>>) => void;
 
   select: (ids: string[]) => void;
   setTool: (t: Tool) => void;

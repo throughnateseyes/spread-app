@@ -32,6 +32,9 @@ import { lintBoard, summarize, type LintIssue } from './lint';
 import { lintPhotoContrast } from './legibility';
 import { compareToTaste, lintTaste, loadTaste, tasteEntries, tasteProfile } from './taste';
 import { projectKey as tasteProject } from './tasteRecorder';
+import { emailHeader, FORMAT_IDS, FORMATS, isFormatId, lastCta, paletteOf, readIdea, type FormatId } from './formats';
+import { addFormatRows } from './formatRows';
+import { cleanNumbers, FIELDS, keepRate, numbersLine, parseInsights, performanceReport } from './performance';
 import { compareOverlay, overlayFromBoard, overlayFromLibrary, overlayFromPath, overlaySummary, patchOverlay, removeOverlay } from './overlay';
 import { photoCell } from './importer';
 import { fieldNamed, photoFields, repeatHost, setRows, startRepeat, stopRepeat } from './repeat';
@@ -797,6 +800,8 @@ function boardDates(b: Doc) {
 /** A row as get_state and the board tools describe it. */
 /** A row's tags, only when it has any (they name the series it belongs to). */
 const tagsOf = (b: Doc) => (b.tags?.length ? { tags: b.tags } : {});
+/** Where a row came from in another format, and how it did when posted. */
+const postedOf = (b: Doc) => ({ ...(b.adaptedFrom ? { adaptedFrom: b.adaptedFrom } : {}), ...(b.performance ? { performance: numbersLine(b.performance) } : {}) });
 
 /** tags from a call: a list of strings, or one comma-separated string. Cleaned by the store. */
 function tagsParam(v: unknown): string[] | undefined {
@@ -814,6 +819,7 @@ function boardSummary(b: Doc, index: number, activeId: string, frames: ReturnTyp
     kind: b.kind,
     note: b.note ?? null,
     ...tagsOf(b),
+    ...postedOf(b),
     active: b.id === activeId,
     slideCount: b.slides.length,
     slideWidth: b.slideWidth,
@@ -927,6 +933,7 @@ function boardRow(b: Doc, index: number, activeId: string) {
     nodeCount: b.nodes.length,
     ...(b.id === activeId ? { active: true } : {}),
     ...(b.finished ? { locked: true } : {}),
+    ...postedOf(b),
   };
 }
 
@@ -1005,13 +1012,13 @@ function listPhotos(p: Params) {
 }
 
 /** Methods that act on the project as a whole rather than one board. */
-const PROJECT_METHODS = new Set(['taste', 'rename_project', 'get_history', 'list_styles', 'list_projects', 'list_library', 'create_from_template', 'save_template', 'save_reference', 'batch', 'list_brands', 'get_brand', 'save_brand', 'export_brand', 'import_brand', 'use_brand', 'make_variants', 'list_email_templates', 'create_email', 'get_feedback', 'list_boards', 'list_photos', 'asset_stats', 'create_board', 'duplicate_board', 'delete_board', 'update_board', 'render_overview', 'new_project', 'open_project', 'save_project', 'undo', 'redo', 'list_fonts', 'import_photos']);
+const PROJECT_METHODS = new Set(['make_formats', 'record_performance', 'performance', 'taste', 'rename_project', 'get_history', 'list_styles', 'list_projects', 'list_library', 'create_from_template', 'save_template', 'save_reference', 'batch', 'list_brands', 'get_brand', 'save_brand', 'export_brand', 'import_brand', 'use_brand', 'make_variants', 'list_email_templates', 'create_email', 'get_feedback', 'list_boards', 'list_photos', 'asset_stats', 'create_board', 'duplicate_board', 'delete_board', 'update_board', 'render_overview', 'new_project', 'open_project', 'save_project', 'undo', 'redo', 'list_fonts', 'import_photos']);
 
 /** Methods whose purpose is to bring a board into focus. */
 const ACTIVATES = new Set(['create_email', 'activate_board', 'create_board', 'duplicate_board', 'select', 'export_slides']);
 
 /** Methods that only look: they leave the active board and selection exactly as the user had them. */
-const READ_ONLY = new Set(['taste', 'send_check', 'get_history', 'compare_overlay', 'preview_email', 'list_styles', 'list_links', 'list_projects', 'list_library', 'list_brands', 'get_brand', 'lint', 'email_html', 'list_email_templates', 'get_feedback', 'get_state', 'list_boards', 'list_photos', 'render_slides', 'render_overview', 'list_fonts', 'unused_photos', 'asset_stats']);
+const READ_ONLY = new Set(['performance', 'taste', 'send_check', 'get_history', 'compare_overlay', 'preview_email', 'list_styles', 'list_links', 'list_projects', 'list_library', 'list_brands', 'get_brand', 'lint', 'email_html', 'list_email_templates', 'get_feedback', 'get_state', 'list_boards', 'list_photos', 'render_slides', 'render_overview', 'list_fonts', 'unused_photos', 'asset_stats']);
 
 function requireBoard(id: unknown): string {
   const p = useStore.getState().project;
@@ -2074,6 +2081,86 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
       return { kind, boardId: board.id, profile, draft: metrics, gaps: gaps.map((g) => g.message), rows: tasteEntries().length };
     }
     return { kind, profile: tasteProfile(kind, p.size), rows: tasteEntries().length };
+  },
+
+  /**
+   * One idea, every format: new rows below a carousel, each laid out again for another format on its
+   * own spacing scale (formats.ts). intoBoardId puts the email header into an existing email instead.
+   */
+  make_formats(p) {
+    const s = useStore.getState();
+    const srcId = p.boardId ? requireBoard(p.boardId) : s.project.activeBoardId;
+    const src = s.project.boards.find((b) => b.id === srcId)!;
+    if (src.kind === 'email' || (src.kind === 'document' && src.page?.units !== 'px')) throw new Error(`make_formats reads a carousel (or a screen-size page), not ${src.kind === 'email' ? 'an email' : 'a print page'}.`);
+    const list: unknown[] = Array.isArray(p.formats) ? p.formats : p.format !== undefined ? [p.format] : FORMAT_IDS;
+    const bad = list.filter((f) => !isFormatId(f));
+    if (bad.length || !list.length) throw new Error(`formats are ${FORMAT_IDS.map((f) => `'${f}'`).join(', ')}, not ${JSON.stringify(bad)}.`);
+    const formats = [...new Set(list as FormatId[])];
+    const slides: number[] | undefined = Array.isArray(p.slides) ? p.slides.filter((n: unknown) => Number.isInteger(n)) : typeof p.slide === 'number' ? [p.slide] : undefined;
+    const layout = src.id === s.doc.id ? currentLayout() : undefined;
+    if (p.intoBoardId !== undefined) {
+      if (formats.length !== 1 || formats[0] !== 'email-header') throw new Error("intoBoardId is for formats: ['email-header'] (the header goes into that email).");
+      const target = s.project.boards.find((b) => b.id === requireBoard(p.intoBoardId))!;
+      const root = emailRootOf(target);
+      if (!root) throw new Error(`Board ${target.id} "${target.name}" isn't an email with a root column.`);
+      if (target.finished) throw new Error(`"${target.name}" is finished and locked. Duplicate it and put the header in the copy.`);
+      const notes: string[] = [];
+      const ideas = readIdea(src, layout);
+      const idea = ideas[slides?.[0] ?? 0];
+      if (!idea) throw new Error(`slide is a 0-based slide index (0–${ideas.length - 1}).`);
+      const section = emailHeader(idea, target, notes, lastCta(ideas), paletteOf(ideas));
+      const at = typeof p.index === 'number' ? p.index : Math.max(0, root.children.findIndex((c) => !/masthead/i.test(c.name)));
+      s.setActiveBoard(target.id);
+      useStore.getState().change((d) => {
+        const r = emailRootOf(d);
+        if (!r) return;
+        for (const id of collectAssetIds([section])) if (!d.assets[id] && src.assets[id]) d.assets[id] = src.assets[id];
+        r.children.splice(Math.max(0, Math.min(at, r.children.length)), 0, section);
+      });
+      return { boardId: target.id, sectionId: section.id, index: at, notes, next: 'Lint and preview the email (spread_preview_email) before showing it.' };
+    }
+
+    const made = addFormatRows(srcId, formats, { slides, name: typeof p.name === 'string' && p.name ? p.name : undefined }).map((m) => ({ ...m, label: FORMATS[m.format].label, ...(m.notes.length ? {} : { notes: undefined }) }));
+    return {
+      from: { boardId: src.id, name: src.name },
+      created: made,
+      next: "Each row is a first layout, not a finished one: spread_lint each, then spread_render_slides view 'phone' (and 'grid' for a Reel cover, which the profile crops to 3:4) and fix what they find before showing.",
+      ...rowsField(),
+    };
+  },
+
+  /** A post's Instagram numbers onto its row: given as fields, or pasted insights text (paste). */
+  record_performance(p) {
+    const s = useStore.getState();
+    const id = p.boardId ? requireBoard(p.boardId) : s.project.activeBoardId;
+    const b = s.project.boards.find((x) => x.id === id)!;
+    if (p.clear === true) {
+      s.updateBoard(id, { performance: undefined });
+      return { boardId: id, cleared: true };
+    }
+    const read = typeof p.paste === 'string' ? parseInsights(p.paste) : {};
+    const given = cleanNumbers({ ...read, ...p });
+    const fields = FIELDS.filter((f) => given[f.key] !== undefined);
+    if (!fields.length) throw new Error(`No numbers found. Pass ${FIELDS.map((f) => f.key).join(', ')} (whole numbers), or paste: the insights text.`);
+    // Later numbers (a week on) update the ones given before; anything not given stays.
+    const numbers = { ...b.performance, ...given, at: Date.now() };
+    s.updateBoard(id, { performance: numbers });
+    const k = keepRate(numbers);
+    return {
+      boardId: id,
+      name: b.name,
+      numbers,
+      line: numbersLine(numbers),
+      keepRate: k,
+      ...(typeof p.paste === 'string' ? { readFromPaste: read } : {}),
+      ...(numbers.reach ? {} : { note: 'Without reach the post can’t be ranked against others: add reach (accounts reached).' }),
+    };
+  },
+
+  /** What performs: posts ranked by saved or shared per account reached, by series, and last week's best. */
+  async performance(p) {
+    const kind = p.kind === 'carousel' || p.kind === 'email' || p.kind === 'document' ? p.kind : undefined;
+    return performanceReport({ kind, tag: typeof p.tag === 'string' ? p.tag : undefined, days: typeof p.days === 'number' && p.days > 0 ? p.days : undefined });
   },
 
   list_styles() {

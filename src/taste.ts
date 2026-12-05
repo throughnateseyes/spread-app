@@ -182,6 +182,8 @@ interface TasteFile {
   announced?: string[];
   /** Set by "Clear": rows marked before this aren't re-learned when their project opens again. */
   clearedAt?: number;
+  /** Posts with their Instagram numbers (src/performance.ts). Kept when taste is cleared. */
+  posts?: unknown[];
 }
 
 /** Separator between preset reasons on one row (a comma could be part of the user's own words). */
@@ -200,7 +202,8 @@ const listeners = new Set<() => void>();
 export function loadTaste(): Promise<void> {
   loaded ??= (async () => {
     const raw = (await native?.tasteRead?.().catch(() => null)) as TasteFile | null;
-    if (raw && Array.isArray(raw.entries)) file = { version: 1, entries: raw.entries.filter((e) => e && e.boardId && e.metrics), announced: raw.announced ?? [], ...(raw.clearedAt ? { clearedAt: raw.clearedAt } : {}) };
+    if (raw && Array.isArray(raw.entries))
+      file = { version: 1, entries: raw.entries.filter((e) => e && e.boardId && e.metrics), announced: raw.announced ?? [], ...(raw.clearedAt ? { clearedAt: raw.clearedAt } : {}), ...(Array.isArray(raw.posts) ? { posts: raw.posts } : {}) };
   })();
   return loaded;
 }
@@ -221,7 +224,16 @@ export function onTasteChange(fn: () => void) {
 
 /** Forgets everything (the "Clear" in the taste dialog). */
 export function clearTaste() {
-  file = { version: 1, entries: [], announced: [], clearedAt: Date.now() };
+  file = { version: 1, entries: [], announced: [], clearedAt: Date.now(), ...(file.posts ? { posts: file.posts } : {}) };
+  save();
+}
+
+/** The posts list kept in the same file (performance.ts owns its shape). */
+export function storedPosts(): unknown[] {
+  return file.posts ?? [];
+}
+export function storePosts(posts: unknown[]) {
+  file.posts = posts;
   save();
 }
 

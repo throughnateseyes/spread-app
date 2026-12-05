@@ -2,6 +2,7 @@ import { useEffect, useReducer, useState } from 'react';
 import { useStore } from '../store';
 import { Button, Modal } from '../ui/controls';
 import { clearTaste, loadTaste, METRICS, MIN_LIKED, onTasteChange, plural, say, tasteEntries, tasteKinds, tasteProfile } from '../taste';
+import { pct, performanceReport, type PerformanceReport } from '../performance';
 import type { Doc } from '../types';
 import './storage.css';
 
@@ -75,14 +76,63 @@ function KindCard({ kind }: { kind: Doc['kind'] }) {
   );
 }
 
+/** What performs: posts the user gave Instagram numbers, ranked by how many of the people reached saved or shared them. */
+function PerfCard({ report }: { report: PerformanceReport }) {
+  return (
+    <section className="storage-card">
+      <div className="storage-total">
+        <span className="storage-total-n">What performs</span>
+        <span className="muted">
+          {report.ranked} ranked post{report.ranked === 1 ? '' : 's'}
+        </span>
+      </div>
+      {!report.ranked ? (
+        <span className="muted taste-note">{report.summary[0]}</span>
+      ) : (
+        <>
+          <ul className="storage-legend perf-rank">
+            {report.top.map((p) => (
+              <li key={`${p.project}:${p.boardId}`}>
+                <span className="storage-legend-label">{p.boardName}</span>
+                <span className="storage-legend-n" title={`Reach ${p.reach ?? '–'} · saves ${p.saves ?? '–'} · shares ${p.shares ?? '–'}`}>
+                  {p.keepRate !== null ? `${pct(p.keepRate)} saved or shared` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {report.byTag.length > 0 && (
+            <ul className="storage-legend taste-reasons">
+              {report.byTag.slice(0, 6).map((t) => (
+                <li key={t.tag}>
+                  <span className="taste-chip liked">{t.tag}</span>
+                  <span className="storage-legend-label">
+                    {pct(t.medianKeepRate)} · {t.posts} posts
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {report.summary.slice(1).filter((line) => !line.startsWith("By series")).map((line) => (
+            <span key={line} className="muted taste-note">
+              {line}
+            </span>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function TasteDialog() {
   const set = useStore((s) => s.set);
   const close = () => set({ modal: null });
   const [, refresh] = useReducer((n: number) => n + 1, 0);
   const [confirm, setConfirm] = useState(false);
+  const [perf, setPerf] = useState<PerformanceReport | null>(null);
   useEffect(() => {
-    void loadTaste().then(refresh);
-    const off = onTasteChange(refresh);
+    const read = () => void performanceReport().then(setPerf);
+    void loadTaste().then(() => (refresh(), read()));
+    const off = onTasteChange(() => (refresh(), read()));
     return () => void off();
   }, []);
   const n = tasteEntries().length;
@@ -115,6 +165,7 @@ export default function TasteDialog() {
         drafts are checked against the middle half of what you liked (lint calls it “taste”).
       </p>
       {kinds.length ? kinds.map((k) => <KindCard key={k} kind={k} />) : <p className="muted taste-note">Nothing yet. Pick or reject a few rows, ideally with a reason.</p>}
+      {perf && <PerfCard report={perf} />}
     </Modal>
   );
 }

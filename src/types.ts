@@ -306,6 +306,10 @@ export interface Doc {
    * be tagged, and a copy keeps them.
    */
   tags?: string[];
+  /** The row this one was laid out from in another format (a Story or email header made from a carousel). */
+  adaptedFrom?: string;
+  /** How the post did on Instagram, pasted in by the user (src/performance.ts). */
+  performance?: PostNumbers;
   /** The base unit of this board's spacing scale (src/scale.ts). Unset = decided by the board's size. */
   spaceUnit?: number;
   /** Email boards: the inbox lines that travel with the HTML (subject is also the HTML <title>). */
@@ -333,6 +337,23 @@ export interface FinishedInfo {
   why?: string;
   /** The library reference saved when it was finished. Finishing it again overwrites that one. */
   referenceId?: string;
+}
+
+/** A post's numbers from Instagram's insights, entered by hand (no Instagram login). Counts are whole numbers. */
+export interface PostNumbers {
+  reach?: number;
+  views?: number;
+  likes?: number;
+  comments?: number;
+  saves?: number;
+  shares?: number;
+  follows?: number;
+  /** When it went up (ms). */
+  postedAt?: number;
+  /** The post's address, if given. */
+  url?: string;
+  /** When the numbers were entered (ms). */
+  at: number;
 }
 
 export interface BoardOverlay {

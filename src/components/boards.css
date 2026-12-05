@@ -75,6 +75,8 @@
 .board-menu button.danger:hover:not(:disabled) { background: var(--danger); }
 
 /* Why a row was picked or rejected: a dashed "Why?" until answered, then the reason as a chip. */
+.board-header .board-perf { height: 20px; padding: 0 8px; border-radius: 10px; border: none; background: var(--accent-soft, var(--well)); color: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.board-header .board-perf:hover { color: var(--text); }
 .board-header .board-reason { height: 20px; padding: 0 8px; border-radius: 10px; border: 1px dashed var(--border-strong); background: transparent; color: var(--muted); font-size: 11px; flex: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .board-header .board-reason:hover, .board-header .board-reason.open { color: var(--text); border-color: var(--muted); }
 .board-header .board-reason.set { border-style: solid; border-color: transparent; font-weight: 600; }

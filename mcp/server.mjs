@@ -214,7 +214,7 @@ const server = new McpServer(
   {
     instructions: `Spread is the user's local design canvas (a Figma replacement): carousels, emails, and pages of any size (resumes, posters, slides, banners). These tools drive the running desktop app live — the user sees every change on their canvas and can tweak by hand afterwards. You design and iterate; the user directs and makes the final call.
 ${STACKS}
-CRAFT: decide in order: one job per slide → one lead (at least 1.5x the next size) → value (works in grayscale) → color (neutrals plus one accent, spent on the action) → type (a real scale, tight display, open small caps) → space. spread_guide craft has the foundations (the medium guides include it). Before showing work, look like a designer: spread_lint, then spread_render_slides normal, view 'squint' (the lead wins?) and view 'phone' (every word readable?); 'grayscale' when color carries contrast, 'grid' for a carousel cover. TASTE: Spread measures every row the user picks, rejects or finishes; spread_taste { kind } is what they like in numbers (read it before proposing directions), and lint's 'taste' rule flags a draft outside it.
+CRAFT: decide in order: one job per slide → one lead (at least 1.5x the next size) → value (works in grayscale) → color (neutrals plus one accent, spent on the action) → type (a real scale, tight display, open small caps) → space. spread_guide craft has the foundations (the medium guides include it). Before showing work, look like a designer: spread_lint, then spread_render_slides normal, view 'squint' (the lead wins?) and view 'phone' (every word readable?); 'grayscale' when color carries contrast, 'grid' for a carousel cover. TASTE: Spread measures every row the user picks, rejects or finishes; spread_taste { kind } is what they like in numbers (read it before proposing directions), and lint's 'taste' rule flags a draft outside it. FORMATS: spread_make_formats lays a carousel out again as a Story, Reel cover or email header (one idea, every format). PERFORMANCE: spread_record_performance puts a post's Instagram numbers on its row; spread_performance ranks posts by saves and shares and names last week's best, the one a weekly post starts from.
 STYLES: every board has a spacing scale (get_state returns scale { unit, steps, roles }); every gap and padding is a role name or a step on it, and raw numbers off it snap to the nearest step (reported in snapped) unless the call says spacing: 'free'. Layers the user edited by hand are never snapped. On top of the scale, a project can have named text styles and spacing tokens (spread_list_styles). When it has them, use them: a text child with a role picks up the text style of the same name, set textStyle on other text and space on frames, and to change a type or spacing decision change the style once with spread_save_styles rather than editing layers.
 BRAND: every project uses one brand kit or none (get_state/get_feedback report it). With a brand, call spread_get_brand and design with only its fonts, colors, type scale, spacing and rules; spread_lint flags anything off-brand. With none (a personal project), use no brand's assets. Never switch a project's brand unless the user asks.
 PROJECTS: board tools act on ONE project, the open one; get_state, list_boards and get_feedback name it in project. When the user means a different project, spread_list_projects (ids, names, which is active) → spread_open_project {project: id or name} BEFORE building; it waits until that project is loaded and returns it, and your later calls stay there. To put a row in another project, use spread_move_board (or copy: true) rather than rebuilding it by hand. When the user pastes a .spread path (the project name's right-click menu has "Copy project path"), pass it as is to spread_open_project.
@@ -238,7 +238,7 @@ ${COORDS}`,
 
 // Safety hints on every tool, so clients can ask less often: looking is read-only, and only a few
 // tools can lose work (deleting rows or layers, replacing the open project).
-const READ_ONLY_TOOLS = new Set(['spread_design_notes', 'spread_send_check', 'spread_history', 'spread_compare_overlay', 'spread_preview_email', 'spread_list_styles', 'spread_list_links', 'spread_list_projects', 'spread_list_library', 'spread_guide', 'spread_get_state', 'spread_list_boards', 'spread_list_photos', 'spread_get_feedback', 'spread_taste', 'spread_render_overview', 'spread_render_slides', 'spread_list_email_templates', 'spread_email_html', 'spread_list_fonts', 'spread_lint', 'spread_pdf_text', 'spread_list_brands', 'spread_get_brand']);
+const READ_ONLY_TOOLS = new Set(['spread_design_notes', 'spread_send_check', 'spread_history', 'spread_compare_overlay', 'spread_preview_email', 'spread_list_styles', 'spread_list_links', 'spread_list_projects', 'spread_list_library', 'spread_guide', 'spread_get_state', 'spread_list_boards', 'spread_list_photos', 'spread_get_feedback', 'spread_taste', 'spread_performance', 'spread_render_overview', 'spread_render_slides', 'spread_list_email_templates', 'spread_email_html', 'spread_list_fonts', 'spread_lint', 'spread_pdf_text', 'spread_list_brands', 'spread_get_brand']);
 const DESTRUCTIVE_TOOLS = new Set(['spread_delete_board', 'spread_delete_nodes', 'spread_new_project', 'spread_open_project']);
 function tool(name, config, cb) {
   const readOnly = READ_ONLY_TOOLS.has(name);
@@ -627,6 +627,65 @@ tool(
     annotations: { readOnlyHint: true },
   },
   passthrough('taste'),
+);
+
+tool(
+  'spread_make_formats',
+  {
+    title: 'Make other formats from a carousel (Story, Reel cover, email header)',
+    description: `One idea, every format: reads a carousel (boardId, default the active row; a finished row is fine, it isn't changed) as an idea per slide (its words and what each is for: eyebrow, headline, subhead, body, cta…; the main photo and where its subject sits; a card or scrim; the colors) and lays it out again, as new rows right below it, on each format's own spacing scale instead of shrinking it:
+- story: 1080×1920, one frame per slide (slides picks which), the photo bleeding, copy kept clear of the top 256px, bottom 384px and the lower right buttons; split layouts give the photo what the copy leaves.
+- reel-cover: 1080×1920, the cover's heading only (eyebrow, headline, subhead), headline at least 112px so it reads in the profile grid, inside the 4:5 feed and 3:4 grid crops.
+- email-header: a 600px email with a header section (a 3:2 photo, eyebrow, headline, one line and a button), inbox-safe type (Georgia/Arial when the carousel's fonts aren't in inboxes), sizes on the email scale, subject and preheader filled from the headline. intoBoardId puts the section into an existing email instead (after its masthead, or at index).
+Page counters and "swipe" hints are left out; small pictures and decoration too (listed in notes). New rows carry the source's tags plus the format's and adaptedFrom. Returns { from, created: [{ format, boardId, name, size, slides, notes? }], boards }. Each row is a first layout: lint it, render it with view 'phone' ('grid' for a Reel cover) and fix what they find, then show the user. Reach for it when a carousel is picked or finished and the user wants it on Stories, as a Reel cover or in the next e-blast.`,
+    inputSchema: {
+      boardId: z.string().optional().describe('The carousel to adapt (default: the active row).'),
+      formats: z.array(z.enum(['story', 'reel-cover', 'email-header'])).optional().describe('Which formats (default: all three).'),
+      slides: z.array(z.number().int()).optional().describe('0-based slides: which ones a Story uses (default all); a Reel cover and email header use the first given (default the cover, 0).'),
+      intoBoardId: z.string().optional().describe("With formats ['email-header']: an email board to put the header section into, instead of a new row."),
+      index: z.number().int().optional().describe('With intoBoardId: where in the email the section goes (default: after the masthead).'),
+      name: z.string().optional().describe('Name for the new row, when making one format.'),
+    },
+  },
+  passthrough('make_formats'),
+);
+
+tool(
+  'spread_record_performance',
+  {
+    title: "Record a post's Instagram numbers",
+    description: `Puts how a post did on Instagram onto the row it was made from (boardId, default the active row): reach (accounts reached), views, likes, comments, saves, shares, follows, postedAt (ISO date) and url, given as fields, or paste: the insights text the user copied from Instagram or Meta Business Suite ("Accounts reached 3,204 · Saves 96 · Shares 41", one per line, "3.2K" and "1,204" are read). Fields given win over what the paste says. Numbers added later (a week on) replace the earlier ones; fields not given stay. clear: true removes them. Works on finished rows (it isn't design). There's no Instagram login: only what the user gives you. Returns { numbers, line, keepRate (saved or shared ÷ reach), readFromPaste? }. Use it when the user pastes or tells you a post's numbers; say which row they went on.`,
+    inputSchema: {
+      boardId: z.string().optional().describe('The row that was posted (default: the active row).'),
+      paste: z.string().optional().describe('Insights text as the user copied it.'),
+      reach: z.number().optional(),
+      views: z.number().optional(),
+      likes: z.number().optional(),
+      comments: z.number().optional(),
+      saves: z.number().optional(),
+      shares: z.number().optional(),
+      follows: z.number().optional(),
+      postedAt: z.string().optional().describe('When it went up, e.g. "2026-12-01".'),
+      url: z.string().optional().describe("The post's address."),
+      clear: z.boolean().optional().describe('true: remove the numbers from the row.'),
+    },
+  },
+  passthrough('record_performance'),
+);
+
+tool(
+  'spread_performance',
+  {
+    title: 'What performs (posts ranked by saves and shares)',
+    description: `Every post the user has given numbers (spread_record_performance, or the row menu's Add Instagram numbers…), across all projects, ranked by how many of the people reached saved or shared it. Returns { posts, ranked, top: [{ boardId, project, boardName, tags, size, postedAt, reach, saves, shares, keepRate, engagement, line }], bottom, byTag: [{ tag, posts, medianKeepRate }] (series and formats with 2+ posts, best first), patterns: [{ metric, better, rest, line }] (how the better half of posts measure against the rest, with 4+ ranked posts: lead size, words per slide, photo cover…), recentBest (the best post of the last days, default 7, widening to 14 then 30, with why: what stands out), summary }. Call it before a weekly or series post and start from recentBest: open its project, read its row and build the new one in its direction (its layout, type and photo treatment, not its words), and say in one line that this is what did best last week and why. Use the series in byTag and the patterns alongside spread_taste: taste is what the user likes, this is what their audience keeps. Filters: kind, tag. Read-only.`,
+    inputSchema: {
+      kind: z.enum(['carousel', 'email', 'document']).optional(),
+      tag: z.string().optional().describe('Only posts with this tag (a series, e.g. "daily socials", or a format, "story").'),
+      days: z.number().optional().describe('How far back recentBest looks (default 7).'),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  passthrough('performance'),
 );
 
 const changeSpec = z
