@@ -197,6 +197,9 @@ export interface SpreadNative {
   brandSave(opts: { brand: Brand; fontFiles?: { path: string; family: string }[] }): Promise<Brand & { dir: string }>;
   brandWriteFont(opts: { id: string; file: string; data: Uint8Array }): Promise<void>;
   brandDelete(id: string): Promise<void>;
+  /** The taste log (~/.spread/taste.json): verdicts and measurements of rows across projects. Null when there is none. */
+  tasteRead?(): Promise<unknown>;
+  tasteWrite?(data: unknown): Promise<void>;
   /** The design library (~/.spread/templates, ~/.spread/references). Listed items carry `dir`. */
   libraryList<T extends LibraryMeta>(kind: LibraryKind): Promise<(T & { dir: string })[]>;
   librarySave<T extends LibraryMeta>(opts: { kind: LibraryKind; meta: T; files: { name: string; data: Uint8Array }[] }): Promise<T & { dir: string }>;

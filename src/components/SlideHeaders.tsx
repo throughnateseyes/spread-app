@@ -13,6 +13,7 @@ import { isElectron } from '../platform';
 import { askSaveToLibrary } from './LibraryDialogs';
 import { finishBoard, finishedDate, reopenBoard } from '../library';
 import { openListingCards } from './ListingCardsDialog';
+import { REASON_SEP, splitReasons } from '../taste';
 
 // HTML chrome around every board on the canvas: a quiet header row (row letter, name, note,
 // pick / reject, Finish or the finished chip, one actions menu) and, for carousels, slide numbers
@@ -42,10 +43,19 @@ function toggleStatus(id: string, status: Status, announce = false) {
 
 // One-tap reasons for a verdict. Claude reads them (get_feedback) and, when one keeps coming up,
 // offers to make it a rule of the project's brand.
+// Specific enough that Spread can measure what they mean (Your taste): "Too busy" rows turn out to
+// have more things on a slide, "Type too small" rows a smaller small size. Several can be ticked.
 const REASONS: Record<Status, string[]> = {
-  rejected: ['Too busy', 'Generic', 'Off-brand', 'Wrong tone', 'Hierarchy unclear', 'Type feels off', 'Weak crop'],
-  picked: ['Strong idea', 'Love the type', 'Great crop', 'Right tone', 'Clear hierarchy', 'Feels like us'],
+  rejected: ['Too busy', 'Too much text', 'Type too small', 'Hierarchy unclear', 'Colors off', 'Generic', 'Off-brand', 'Weak crop', 'Wrong tone'],
+  picked: ['Strong idea', 'Love the type', 'Clean and calm', 'Clear hierarchy', 'Great color', 'Great crop', 'Feels like us'],
 };
+
+/** Ticks a preset reason on or off, keeping the others (and any in the user's own words). */
+function toggleReason(current: string | null | undefined, r: string): string | null {
+  const have = splitReasons(current);
+  const next = have.includes(r) ? have.filter((x) => x !== r) : [...have, r];
+  return next.length ? next.join(REASON_SEP) : null;
+}
 
 // Row actions shared by the row header and the Rows tab (RowsTab.tsx).
 
@@ -312,7 +322,7 @@ const BoardChrome = memo(function BoardChrome({
 
   const reasonItems: MenuItem[] = status
     ? [
-        ...REASONS[status].map((r) => ({ label: r, checked: board.statusReason === r, fn: () => s().updateBoard(board.id, { statusReason: r }) })),
+        ...REASONS[status].map((r) => ({ label: r, checked: splitReasons(board.statusReason).includes(r), keepOpen: true, fn: () => s().updateBoard(board.id, { statusReason: toggleReason(s().project.boards.find((b) => b.id === board.id)?.statusReason, r) }) })),
         null,
         { label: 'In my own words…', fn: () => setEditing('reason') },
         ...(board.statusReason ? [{ label: 'Clear reason', fn: () => s().updateBoard(board.id, { statusReason: null }) }] : []),

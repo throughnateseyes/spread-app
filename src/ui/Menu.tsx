@@ -14,6 +14,8 @@ export type MenuItem = null | {
   danger?: boolean;
   /** Shows a check in the left gutter when true; any item with `checked` set gives the menu a gutter. */
   checked?: boolean;
+  /** Leaves the menu open after the click (ticking several boxes in a row). */
+  keepOpen?: boolean;
 };
 
 export function Menu({ at, items, onClose, className = '' }: { at: { x: number; y: number }; items: MenuItem[]; onClose: () => void; className?: string }) {
@@ -50,7 +52,7 @@ export function Menu({ at, items, onClose, className = '' }: { at: { x: number; 
               disabled={it.disabled}
               onClick={() => {
                 it.fn();
-                onClose();
+                if (!it.keepOpen) onClose();
               }}
             >
               <span className="menu-label">

@@ -226,7 +226,7 @@ function SpreadMenu() {
     null,
     { label: 'Upload fonts…', fn: pickFonts },
     { label: 'Storage…', fn: () => set({ modal: 'storage' }) },
-    ...(isElectron ? [{ label: 'Brands…', fn: () => set({ modal: 'brands' }) }, { label: 'Library…', fn: () => set({ modal: 'library' }) }, { label: 'Connect Claude…', fn: () => set({ modal: 'claude' }) }] : []),
+    ...(isElectron ? [{ label: 'Brands…', fn: () => set({ modal: 'brands' }) }, { label: 'Library…', fn: () => set({ modal: 'library' }) }, { label: 'Your taste…', fn: () => set({ modal: 'taste' }) }, { label: 'Connect Claude…', fn: () => set({ modal: 'claude' }) }] : []),
     null,
     { label: 'Match system theme', checked: theme.pref === 'system', fn: () => setThemePref('system') },
     { label: 'Light theme', checked: theme.pref === 'light', fn: () => setThemePref('light') },

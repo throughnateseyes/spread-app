@@ -99,7 +99,7 @@ interface State {
   dirty: boolean;
   toasts: Toast[];
   /** Modal currently open. */
-  modal: null | 'export' | 'pdf' | 'preview' | 'arrange' | 'shortcuts' | 'new-board' | 'claude' | 'brands' | 'library' | 'repeat' | 'styles' | 'inbox' | 'storage';
+  modal: null | 'export' | 'pdf' | 'preview' | 'arrange' | 'shortcuts' | 'new-board' | 'claude' | 'brands' | 'library' | 'repeat' | 'styles' | 'inbox' | 'storage' | 'taste';
   leftTab: 'layers' | 'photos' | 'rows' | 'history';
   /** The Home screen covers the editor (desktop app). */
   homeOpen: boolean;

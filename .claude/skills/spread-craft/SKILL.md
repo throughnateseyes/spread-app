@@ -103,9 +103,12 @@ Before anything reaches the user, look the way a designer looks (one `spread_bat
 3. `view: 'squint'`: does the lead win, then the next level?
 4. `view: 'phone'`: can you read every word you need without straining?
 5. `view: 'grayscale'` when color carries contrast; `view: 'grid'` for a carousel cover.
+6. Lint's `taste` warnings (or `spread_taste { boardId }`): where the draft sits outside what this user has liked. Close each gap, or say in one line why this piece breaks the pattern on purpose.
 
 Fix what fails with size, value, weight, space or crop. Two rounds, then show it and say in one line what's still weak.
 
 ## 7. Getting better with this user
 
 Their reactions are data. When they pick, reject or hand-edit, turn the reason into a rule with numbers and save it with `spread_add_design_notes` (or as a learned brand rule when it's about the brand): "Leads at 2× the support size; the user shrank the 1.5× ones" beats "make headlines bigger". Their notes override this guide from then on.
+
+Spread does the measuring for you: every row they pick, reject or finish is fingerprinted into a taste profile across all their projects, and their one-click reasons are matched to the numbers. `spread_taste { kind }` returns it: the middle half of what they liked (lead size, lead ÷ body, smallest text, words and things per slide, text and photo cover, accents, typefaces, leading, caps, centering, margins) and what each reason measures. Where the profile and this guide disagree, the profile wins for this user, unless it breaks a contrast or size floor (accessibility isn't a taste). With fewer than 3 liked rows of a kind it says so and judges nothing.

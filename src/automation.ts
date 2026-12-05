@@ -30,6 +30,8 @@ import { exportPdf } from './pdf';
 import { describeBoardEdits, filterChanges, timeAgo } from './history';
 import { lintBoard, summarize, type LintIssue } from './lint';
 import { lintPhotoContrast } from './legibility';
+import { compareToTaste, lintTaste, loadTaste, tasteEntries, tasteProfile } from './taste';
+import { projectKey as tasteProject } from './tasteRecorder';
 import { compareOverlay, overlayFromBoard, overlayFromLibrary, overlayFromPath, overlaySummary, patchOverlay, removeOverlay } from './overlay';
 import { photoCell } from './importer';
 import { fieldNamed, photoFields, repeatHost, setRows, startRepeat, stopRepeat } from './repeat';
@@ -1003,13 +1005,13 @@ function listPhotos(p: Params) {
 }
 
 /** Methods that act on the project as a whole rather than one board. */
-const PROJECT_METHODS = new Set(['rename_project', 'get_history', 'list_styles', 'list_projects', 'list_library', 'create_from_template', 'save_template', 'save_reference', 'batch', 'list_brands', 'get_brand', 'save_brand', 'export_brand', 'import_brand', 'use_brand', 'make_variants', 'list_email_templates', 'create_email', 'get_feedback', 'list_boards', 'list_photos', 'asset_stats', 'create_board', 'duplicate_board', 'delete_board', 'update_board', 'render_overview', 'new_project', 'open_project', 'save_project', 'undo', 'redo', 'list_fonts', 'import_photos']);
+const PROJECT_METHODS = new Set(['taste', 'rename_project', 'get_history', 'list_styles', 'list_projects', 'list_library', 'create_from_template', 'save_template', 'save_reference', 'batch', 'list_brands', 'get_brand', 'save_brand', 'export_brand', 'import_brand', 'use_brand', 'make_variants', 'list_email_templates', 'create_email', 'get_feedback', 'list_boards', 'list_photos', 'asset_stats', 'create_board', 'duplicate_board', 'delete_board', 'update_board', 'render_overview', 'new_project', 'open_project', 'save_project', 'undo', 'redo', 'list_fonts', 'import_photos']);
 
 /** Methods whose purpose is to bring a board into focus. */
 const ACTIVATES = new Set(['create_email', 'activate_board', 'create_board', 'duplicate_board', 'select', 'export_slides']);
 
 /** Methods that only look: they leave the active board and selection exactly as the user had them. */
-const READ_ONLY = new Set(['send_check', 'get_history', 'compare_overlay', 'preview_email', 'list_styles', 'list_links', 'list_projects', 'list_library', 'list_brands', 'get_brand', 'lint', 'email_html', 'list_email_templates', 'get_feedback', 'get_state', 'list_boards', 'list_photos', 'render_slides', 'render_overview', 'list_fonts', 'unused_photos', 'asset_stats']);
+const READ_ONLY = new Set(['taste', 'send_check', 'get_history', 'compare_overlay', 'preview_email', 'list_styles', 'list_links', 'list_projects', 'list_library', 'list_brands', 'get_brand', 'lint', 'email_html', 'list_email_templates', 'get_feedback', 'get_state', 'list_boards', 'list_photos', 'render_slides', 'render_overview', 'list_fonts', 'unused_photos', 'asset_stats']);
 
 function requireBoard(id: unknown): string {
   const p = useStore.getState().project;
@@ -2045,8 +2047,33 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
     } catch {
       // The canvas isn't ready (or the render failed): the rest of the check still stands.
     }
-    const out = photo.length ? summarize([...base.issues, ...photo]) : base;
+    // Against what this user liked before (picked and finished rows of the same kind, any project).
+    let taste: LintIssue[] = [];
+    try {
+      await loadTaste();
+      taste = lintTaste(d, layout, tasteProject());
+    } catch {
+      // No taste log on this computer: nothing to compare with.
+    }
+    const extra = [...photo, ...taste];
+    const out = extra.length ? summarize([...base.issues, ...extra]) : base;
     return { boardId: d.id, brand: activeBrand()?.name ?? null, ...out };
+  },
+
+  /**
+   * The user's measured taste for a kind of work, from every row they picked, rejected or finished
+   * in any project, and (for a board) where that board falls outside it.
+   */
+  async taste(p) {
+    await loadTaste();
+    const s = useStore.getState();
+    const board = p.boardId ? s.project.boards.find((b) => b.id === requireBoard(p.boardId)) : p.kind ? null : s.doc;
+    const kind = (board?.kind ?? p.kind ?? 'carousel') as Doc['kind'];
+    if (board) {
+      const { profile, metrics, gaps } = compareToTaste(board, board.id === s.doc.id ? currentLayout() : undefined, tasteProject(), 6);
+      return { kind, boardId: board.id, profile, draft: metrics, gaps: gaps.map((g) => g.message), rows: tasteEntries().length };
+    }
+    return { kind, profile: tasteProfile(kind, p.size), rows: tasteEntries().length };
   },
 
   list_styles() {

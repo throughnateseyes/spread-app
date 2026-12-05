@@ -35,6 +35,7 @@ import TabBar from './components/TabBar';
 import Home from './components/Home';
 import Switcher from './components/Switcher';
 import StorageDialog from './components/StorageDialog';
+import TasteDialog from './components/TasteDialog';
 
 export default function App() {
   const modal = useStore((s) => s.modal);
@@ -98,6 +99,7 @@ export default function App() {
       {modal === 'claude' && <ClaudeDialog />}
       {modal === 'brands' && <BrandsDialog />}
       {modal === 'library' && <LibraryDialog />}
+      {modal === 'taste' && <TasteDialog />}
       <SaveToLibraryDialog />
       {modal === 'preview' && <PreviewModal />}
       {modal === 'inbox' && emailRoot && <InboxPreviewDialog root={emailRoot} onClose={close} />}

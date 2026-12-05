@@ -109,7 +109,7 @@ How the pieces go together:
 
 After every build pass, run `spread_lint { boardId }`. Fix every **error** (off-page, crosses-page, overflow). Fix every spacing warning (`off-scale`, `free-layer`, `uniform-gap`, `grouping`, `card-padding`, `gap-count`, `type-steps`): those are what the user would otherwise fix by hand. Fix the other **warnings** unless there is a stated reason to keep one: margin, alignment near-misses, spacing that's a hair off, widows, line length, baseline, contrast, overlap, tiny text, type system. Re-run until it's clean or every remaining warning is deliberate. Mention any deliberate ones in your report.
 
-Then **look**: `spread_render_slides { boardId, scale }` at 1 for Letter (612px wide) or 0.5 for big formats. Check what lint can't: optical alignment of big type, rag (the ragged right edge of left-aligned text), awkward breaks, and visual weight. Then `view: 'squint'` (does the page lead with the right thing?) and, for anything read on a screen (social posts, banners, thumbnails), `view: 'phone'`.
+Then **look**: `spread_render_slides { boardId, scale }` at 1 for Letter (612px wide) or 0.5 for big formats. Check what lint can't: optical alignment of big type, rag (the ragged right edge of left-aligned text), awkward breaks, and visual weight. Then `view: 'squint'` (does the page lead with the right thing?) and, for anything read on a screen (social posts, banners, thumbnails), `view: 'phone'`. If lint reports `taste` gaps (the page sits outside what the user has liked), close them or say why one stays.
 
 ## 5. The Bar: what makes it good
 

@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld('spreadNative', {
   brandSave: (opts) => ipcRenderer.invoke('brand-save', opts),
   brandWriteFont: (opts) => ipcRenderer.invoke('brand-write-font', opts),
   brandDelete: (id) => ipcRenderer.invoke('brand-delete', id),
+  tasteRead: () => ipcRenderer.invoke('taste-read'),
+  tasteWrite: (data) => ipcRenderer.invoke('taste-write', data),
   libraryList: (kind) => ipcRenderer.invoke('library-list', kind),
   librarySave: (opts) => ipcRenderer.invoke('library-save', opts),
   libraryDelete: (opts) => ipcRenderer.invoke('library-delete', opts),

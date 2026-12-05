@@ -643,10 +643,10 @@ function hsl([r, g, b]: [number, number, number, number]): [number, number, numb
 }
 
 /**
- * Color discipline without a brand: neutrals plus one accent (60-30-10), two at most. Counts the
- * distinct hues in text, shapes, gradients and backgrounds (photos aside), grouping near hues.
+ * The distinct accent hues on a board: chromatic colors in text, shapes, gradients and backgrounds
+ * (photos aside), near hues (under 25° apart) grouped. Each group lists its colors and layers.
  */
-function lintPalette(doc: Doc, issues: LintIssue[]) {
+export function accentHues(doc: Doc): { hex: string; n: SceneNode | null }[][] {
   const found: { h: number; hex: string; n: SceneNode | null }[] = [];
   const note = (hex: string | null | undefined, n: SceneNode | null) => {
     const rgb = hex ? hexRgb(hex) : null;
@@ -673,8 +673,7 @@ function lintPalette(doc: Doc, issues: LintIssue[]) {
       if (n.strokeWidth > 0) note(n.stroke, n);
     }
   });
-  if (found.length < 3) return;
-  // Group hues closer than 25° (around the wheel).
+  if (!found.length) return [];
   const sorted = [...found].sort((a, b) => a.h - b.h);
   const groups: (typeof found)[] = [];
   for (const f of sorted) {
@@ -682,9 +681,16 @@ function lintPalette(doc: Doc, issues: LintIssue[]) {
     if (g && f.h - g[g.length - 1].h < 25) g.push(f);
     else groups.push([f]);
   }
+  // Around the wheel: the reddest pinks and the reds are one hue.
   if (groups.length > 1 && sorted[0].h + 360 - sorted[sorted.length - 1].h < 25) groups[0].push(...groups.pop()!);
+  return groups;
+}
+
+/** Color discipline without a brand: neutrals plus one accent (60-30-10), two at most. */
+function lintPalette(doc: Doc, issues: LintIssue[]) {
+  const groups = accentHues(doc);
   if (groups.length < 3) return;
-  const nodes = [...new Map(found.filter((f) => f.n).map((f) => [f.n!.id, f.n!])).values()];
+  const nodes = [...new Map(groups.flat().filter((f) => f.n).map((f) => [f.n!.id, f.n!])).values()];
   issues.push({
     severity: 'warn',
     rule: 'palette',

@@ -163,7 +163,7 @@ Answer each in one sentence while looking at the render. A board must pass five 
 
 1. Brief and photos (§1). Pick a sequence of moves (§2): write it down as `1 Type cover · 2 Bridge · 3 Hero · 4 Punch-in · 5–6 Panorama · 7 Finale`.
 2. `spread_create_board { name, note, slideCount, background }` (or reuse an empty active board), `spread_set_document { boardId, slideBackgrounds }` for color slides, then **one** `spread_add_nodes { boardId, nodes }` with every keyed layer: photos marked `free`, type in placed stacks.
-3. `spread_lint { boardId }` and `spread_render_slides { boardId, scale: 0.5 }`, then the same with `view: 'squint'` and `view: 'phone'` (one `spread_batch`). Fix the Floor. Score the Bar honestly: in the squint the lead must win; at phone size every word you need must read. Iterate with `spread_update_nodes` until it passes; two or three passes is normal.
+3. `spread_lint { boardId }` and `spread_render_slides { boardId, scale: 0.5 }`, then the same with `view: 'squint'` and `view: 'phone'` (one `spread_batch`). Fix the Floor, and close lint's `taste` gaps (or name why one stays). Score the Bar honestly: in the squint the lead must win; at phone size every word you need must read. Iterate with `spread_update_nodes` until it passes; two or three passes is normal.
 4. Point the user at anything they should eyeball by hand (`spread_select`), say what to look at, then export when they're happy (§7).
 
 ### B. Directions (ideation)

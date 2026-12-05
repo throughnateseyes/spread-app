@@ -429,6 +429,7 @@ function answerQuestions({ key, requestId, answers }) {
 const SPREAD_LABELS = {
   get_state: 'Read the canvas',
   get_feedback: 'Read your picks',
+  taste: 'Checked your taste',
   guide: 'Read the design guide',
   add_nodes: 'Added layers',
   update_nodes: 'Edited layers',

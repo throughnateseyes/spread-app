@@ -422,6 +422,23 @@ ipcMain.handle('brand-save', (_e, opts) => brands.save(opts));
 ipcMain.handle('brand-write-font', (_e, opts) => brands.writeFont(opts));
 ipcMain.handle('brand-delete', (_e, id) => brands.remove(id));
 
+// ---------- taste: what the user picked, rejected and finished, across projects ----------
+
+const TASTE_FILE = path.join(SPREAD_DIR, 'taste.json');
+ipcMain.handle('taste-read', async () => {
+  try {
+    return JSON.parse(await fs.promises.readFile(TASTE_FILE, 'utf8'));
+  } catch {
+    return null; // none yet, or unreadable: start fresh
+  }
+});
+ipcMain.handle('taste-write', async (_e, data) => {
+  await fs.promises.mkdir(SPREAD_DIR, { recursive: true });
+  const tmp = `${TASTE_FILE}.tmp`;
+  await fs.promises.writeFile(tmp, JSON.stringify(data));
+  await fs.promises.rename(tmp, TASTE_FILE);
+});
+
 // ---------- design library and picture hosting ----------
 
 ipcMain.handle('projects-read', () => projects.read());
