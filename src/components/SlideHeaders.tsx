@@ -30,11 +30,11 @@ export function rowLetter(i: number): string {
 }
 
 /** Lays a carousel out again as a Story, Reel cover and/or email header, in new rows right below it. */
-function makeFormats(id: string, formats: FormatId[]) {
+async function makeFormats(id: string, formats: FormatId[]) {
   const s = useStore.getState();
   const i = s.project.boards.findIndex((b) => b.id === id);
   try {
-    const made = addFormatRows(id, formats, { activate: true });
+    const made = await addFormatRows(id, formats, { activate: true });
     const notes = made.flatMap((m) => m.notes);
     s.toast(`${made.map((m) => formatLabel(m.format)).join(', ')} made below row ${rowLetter(i)}. A first layout: check it before posting.${notes.length ? ` ${notes[0]}` : ''}`, 'success');
   } catch (e) {
@@ -313,11 +313,13 @@ const BoardChrome = memo(function BoardChrome({
   // Instagram posts: carousels and screen-size pages can be made into other formats and given their numbers.
   const social = board.kind === 'carousel' || (board.kind === 'document' && board.page?.units === 'px');
   const numbers = () => (activate(), s().set({ modal: 'post-numbers' }));
+  // A row that is already 9:16 (a Story) only gets the email header.
+  const offered = board.slideHeight / board.slideWidth > 1.7 ? FORMAT_IDS.filter((f) => f === 'email-header') : FORMAT_IDS;
   const formatItems: MenuItem[] = social
     ? [
         null,
-        ...FORMAT_IDS.map((f) => ({ label: `Make ${f === 'email-header' ? 'an email header' : `a ${formatLabel(f)}`}`, fn: () => makeFormats(board.id, [f]) })),
-        { label: 'Make all three', fn: () => makeFormats(board.id, FORMAT_IDS) },
+        ...offered.map((f) => ({ label: `Make ${f === 'email-header' ? 'an email header' : `a ${formatLabel(f)}`}`, fn: () => void makeFormats(board.id, [f]) })),
+        ...(offered.length > 1 ? [{ label: offered.length === FORMAT_IDS.length ? 'Make all three' : 'Make both', fn: () => void makeFormats(board.id, offered) }] : []),
         { label: board.performance ? 'Edit Instagram numbers…' : 'Add Instagram numbers…', fn: numbers },
       ]
     : [];

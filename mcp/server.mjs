@@ -634,9 +634,10 @@ tool(
   {
     title: 'Make other formats from a carousel (Story, Reel cover, email header)',
     description: `One idea, every format: reads a carousel (boardId, default the active row; a finished row is fine, it isn't changed) as an idea per slide (its words and what each is for: eyebrow, headline, subhead, body, cta…; the main photo and where its subject sits; a card or scrim; the colors) and lays it out again, as new rows right below it, on each format's own spacing scale instead of shrinking it:
-- story: 1080×1920, one frame per slide (slides picks which), the photo bleeding, copy kept clear of the top 256px, bottom 384px and the lower right buttons; split layouts give the photo what the copy leaves.
-- reel-cover: 1080×1920, the cover's heading only (eyebrow, headline, subhead), headline at least 112px so it reads in the profile grid, inside the 4:5 feed and 3:4 grid crops.
-- email-header: a 600px email with a header section (a 3:2 photo, eyebrow, headline, one line and a button), inbox-safe type (Georgia/Arial when the carousel's fonts aren't in inboxes), sizes on the email scale, subject and preheader filled from the headline. intoBoardId puts the section into an existing email instead (after its masthead, or at index).
+- story: 1080×1920, one frame per slide (slides picks which), copy kept clear of the top 256px, bottom 384px and the lower right buttons; split layouts give the photo what the copy leaves. A photo never fills more than stays sharp: one too short for 1920px (most landscape photos) fills a band on the copy's side and the slide color shows in the strip the platform covers (notes say so).
+- reel-cover: 1080×1920, the cover's heading only (eyebrow, headline, subhead), scaled up together so the headline reads in the profile grid (at least 112px) and the steps between them stay, inside the 4:5 feed and 3:4 grid crops.
+- email-header: a 600px email with a header section (a 3:2 photo, eyebrow, headline, one line and a button), the carousel's type proportions, case, weight and emphasis at email sizes, inbox-safe fonts (Georgia/Arial when the carousel's aren't in inboxes), subject and preheader filled from the headline. The button links to link if given, else the carousel's call-to-action link, another link on it, an address in its copy or note, or the post's Instagram link (notes say which). intoBoardId puts the section into an existing email instead (after its masthead, or at index).
+Each new crop is centered on the photo's subject (edges, color, contrast) within what the carousel showed.
 Page counters and "swipe" hints are left out; small pictures and decoration too (listed in notes). New rows carry the source's tags plus the format's and adaptedFrom. Returns { from, created: [{ format, boardId, name, size, slides, notes? }], boards }. Each row is a first layout: lint it, render it with view 'phone' ('grid' for a Reel cover) and fix what they find, then show the user. Reach for it when a carousel is picked or finished and the user wants it on Stories, as a Reel cover or in the next e-blast.`,
     inputSchema: {
       boardId: z.string().optional().describe('The carousel to adapt (default: the active row).'),
@@ -645,6 +646,7 @@ Page counters and "swipe" hints are left out; small pictures and decoration too 
       intoBoardId: z.string().optional().describe("With formats ['email-header']: an email board to put the header section into, instead of a new row."),
       index: z.number().int().optional().describe('With intoBoardId: where in the email the section goes (default: after the masthead).'),
       name: z.string().optional().describe('Name for the new row, when making one format.'),
+      link: z.string().optional().describe("The email header button's link (the listing or event page). Default: found on the carousel, see above."),
     },
   },
   passthrough('make_formats'),

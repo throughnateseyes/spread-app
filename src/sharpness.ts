@@ -7,7 +7,7 @@ import type { AssetMeta, Doc, ImageNode } from './types';
 // the measure is the photo's effective dpi.
 
 /** Enlarging past this is visible on a phone (screen boards). */
-const SOFT_SCALE = 1.15;
+export const SOFT_SCALE = 1.15;
 /** Below this a photo prints visibly soft. */
 const SOFT_DPI = 150;
 

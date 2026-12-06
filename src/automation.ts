@@ -33,7 +33,7 @@ import { lintPhotoContrast } from './legibility';
 import { compareToTaste, lintTaste, loadTaste, tasteEntries, tasteProfile } from './taste';
 import { projectKey as tasteProject } from './tasteRecorder';
 import { emailHeader, FORMAT_IDS, FORMATS, isFormatId, lastCta, paletteOf, readIdea, type FormatId } from './formats';
-import { addFormatRows } from './formatRows';
+import { addFormatRows, subjectsFor } from './formatRows';
 import { cleanNumbers, FIELDS, keepRate, numbersLine, parseInsights, performanceReport } from './performance';
 import { compareOverlay, overlayFromBoard, overlayFromLibrary, overlayFromPath, overlaySummary, patchOverlay, removeOverlay } from './overlay';
 import { photoCell } from './importer';
@@ -2087,7 +2087,7 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
    * One idea, every format: new rows below a carousel, each laid out again for another format on its
    * own spacing scale (formats.ts). intoBoardId puts the email header into an existing email instead.
    */
-  make_formats(p) {
+  async make_formats(p) {
     const s = useStore.getState();
     const srcId = p.boardId ? requireBoard(p.boardId) : s.project.activeBoardId;
     const src = s.project.boards.find((b) => b.id === srcId)!;
@@ -2108,7 +2108,8 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
       const ideas = readIdea(src, layout);
       const idea = ideas[slides?.[0] ?? 0];
       if (!idea) throw new Error(`slide is a 0-based slide index (0–${ideas.length - 1}).`);
-      const section = emailHeader(idea, target, notes, lastCta(ideas), paletteOf(ideas));
+      const subjects = await subjectsFor(src, [idea.index]);
+      const section = emailHeader(idea, target, notes, { fallbackCta: lastCta(ideas), palette: paletteOf(ideas), subjects, link: typeof p.link === 'string' && p.link.trim() ? p.link.trim() : { src } });
       const at = typeof p.index === 'number' ? p.index : Math.max(0, root.children.findIndex((c) => !/masthead/i.test(c.name)));
       s.setActiveBoard(target.id);
       useStore.getState().change((d) => {
@@ -2120,7 +2121,7 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
       return { boardId: target.id, sectionId: section.id, index: at, notes, next: 'Lint and preview the email (spread_preview_email) before showing it.' };
     }
 
-    const made = addFormatRows(srcId, formats, { slides, name: typeof p.name === 'string' && p.name ? p.name : undefined }).map((m) => ({ ...m, label: FORMATS[m.format].label, ...(m.notes.length ? {} : { notes: undefined }) }));
+    const made = (await addFormatRows(srcId, formats, { slides, name: typeof p.name === 'string' && p.name ? p.name : undefined, link: typeof p.link === 'string' && p.link.trim() ? p.link.trim() : undefined })).map((m) => ({ ...m, label: FORMATS[m.format].label, ...(m.notes.length ? {} : { notes: undefined }) }));
     return {
       from: { boardId: src.id, name: src.name },
       created: made,
