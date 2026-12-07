@@ -944,12 +944,22 @@ export function startAutosave() {
     else void openInTab(p);
   });
   native?.onFlushClose(() => void flushSave().then((ok) => native!.flushed(ok)));
-  native?.onUpdateReady?.((info) =>
-    useStore.getState().toast(`Spread ${info.version} is ready. It installs the next time you quit.`, 'info', {
-      ms: 30_000,
-      action: { label: 'Restart now', run: () => void flushSave().then((ok) => { if (ok) void native?.updateInstall?.(); }) },
-    }),
-  );
+  native?.onUpdateReady?.((info) => showUpdateReady(info.version));
+}
+
+let readyToast: string | null = null;
+
+/**
+ * A downloaded update: stays on screen until Restart now or the close button, so it isn't missed.
+ * Closing it is fine: it installs the next time Spread quits either way.
+ */
+export function showUpdateReady(version: string) {
+  const s = useStore.getState();
+  if (readyToast && s.toasts.some((t) => t.id === readyToast)) s.dismissToast(readyToast);
+  readyToast = s.toast(`Spread ${version} is downloaded. Restart to update now, or it installs the next time you quit.`, 'success', {
+    sticky: true,
+    action: { label: 'Restart now', run: () => void flushSave().then((ok) => { if (ok) void native?.updateInstall?.(); }) },
+  });
 }
 
 export async function restoreAutosave(): Promise<boolean> {

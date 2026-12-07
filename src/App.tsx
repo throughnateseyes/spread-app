@@ -126,11 +126,16 @@ export default function App() {
       <FolderPickerHost />
       <div className="toasts">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.kind ?? ''}${t.action ? ' has-action' : ''}`}>
+          <div key={t.id} className={`toast ${t.kind ?? ''}${t.action || t.sticky ? ' has-action' : ''}`}>
             <span>{t.text}</span>
             {t.action && (
               <button className="toast-action" onClick={() => useStore.getState().dismissToast(t.id, 'action')}>
                 {t.action.label}
+              </button>
+            )}
+            {t.sticky && (
+              <button className="toast-close" aria-label="Close" title="Close" onClick={() => useStore.getState().dismissToast(t.id)}>
+                ×
               </button>
             )}
           </div>

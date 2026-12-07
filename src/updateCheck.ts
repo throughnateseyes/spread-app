@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { native } from './platform';
 import { useStore } from './store';
-import { flushSave } from './project';
+import { showUpdateReady } from './project';
 
 // The version you're on, and a check for a newer one, from the Spread menu. The installed Windows
 // app downloads a newer release itself (and installs it on quit, or now from the toast). The Mac
@@ -32,11 +32,7 @@ export async function checkForUpdates() {
   try {
     const r = await native.updateCheck();
     if (!r.ok) return toast(`Couldn't check for updates: ${r.error}`, 'error');
-    if (r.ready)
-      return toast(`Spread ${r.version} is downloaded and ready.`, 'success', {
-        ms: 30_000,
-        action: { label: 'Restart now', run: () => void flushSave().then((ok) => { if (ok) void native?.updateInstall?.(); }) },
-      });
+    if (r.ready) return (dismissToast(wait), showUpdateReady(r.version));
     if (!r.available) return toast(`You're on the latest version (Spread ${r.current}).`, 'success');
     if (r.downloading) return toast(`Spread ${r.version} is out (you have ${r.current}). Downloading it now: you'll be asked to restart when it's ready.`, 'info', { ms: 12_000 });
     toast(`Spread ${r.version} is out (you have ${r.current}). This Mac's copy is built from the source: ask Claude to install the latest.`, 'info', { ms: 12_000 });

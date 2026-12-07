@@ -56,15 +56,19 @@ export interface Toast {
   kind?: 'info' | 'error' | 'success';
   /** A button on the toast, e.g. Undo. Pressing it closes the toast without running onExpire. */
   action?: { label: string; run: () => void };
+  /** Stays up until pressed or closed (it gets a close button). */
+  sticky?: boolean;
 }
 export interface ToastOptions {
   action?: Toast['action'];
   /** How long it stays up. Defaults to 3.2 s, 6 s for errors, 7 s with an action. */
   ms?: number;
+  /** Stays up until its action or close button is pressed (ms is ignored). */
+  sticky?: boolean;
   /** Runs once when the toast leaves without its action being pressed (timed out or dismissed). */
   onExpire?: () => void;
 }
-const toastExpiry = new Map<string, { timer: ReturnType<typeof setTimeout>; onExpire?: () => void }>();
+const toastExpiry = new Map<string, { timer: ReturnType<typeof setTimeout> | undefined; onExpire?: () => void }>();
 
 export interface ViewState {
   zoom: number;
@@ -580,10 +584,10 @@ export const useStore = create<State>((set, get) => {
   setView: (v) => set({ view: { ...get().view, ...v } }),
   set: (patch) => set(patch),
   toast: (text, kind = 'info', opts) => {
-    const t: Toast = { id: uid(), text, kind, action: opts?.action };
+    const t: Toast = { id: uid(), text, kind, action: opts?.action, ...(opts?.sticky ? { sticky: true } : {}) };
     set({ toasts: [...get().toasts, t] });
     const ms = opts?.ms ?? (opts?.action ? 7000 : kind === 'error' ? 6000 : 3200);
-    toastExpiry.set(t.id, { timer: setTimeout(() => get().dismissToast(t.id), ms), onExpire: opts?.onExpire });
+    toastExpiry.set(t.id, { timer: opts?.sticky ? undefined : setTimeout(() => get().dismissToast(t.id), ms), onExpire: opts?.onExpire });
     return t.id;
   },
   dismissToast: (id, how = 'expire') => {

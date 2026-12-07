@@ -388,6 +388,8 @@ body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; }
 .toast.has-action { pointer-events: auto; padding-right: 8px; gap: 12px; }
 .toast-action { height: var(--h-dense); padding: 0 8px; border: none; border-radius: var(--radius); background: var(--control); color: var(--accent-text); font-weight: 600; flex: none; transition: background-color var(--t) var(--ease); }
 .toast-action:hover { background: var(--control-hover); }
+.toast-close { width: var(--h-dense); height: var(--h-dense); margin-left: -4px; border: none; border-radius: var(--radius); background: transparent; color: var(--muted); font-size: 18px; line-height: 1; flex: none; transition: background-color var(--t) var(--ease); }
+.toast-close:hover { background: var(--control-hover); }
 
 /* ---------- context menu ---------- */
 .ctx-menu { position: fixed; z-index: 150; background: var(--float); border-radius: var(--radius-lg); padding: 4px; min-width: 216px; box-shadow: var(--shadow-float); animation: fade-in 80ms var(--ease); }
