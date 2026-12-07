@@ -213,7 +213,7 @@ export interface SpreadNative {
   fetchPage(url: string): Promise<HostingAnswer<FetchedPage>>;
   /** Updates for the installed Windows app (electron/updates.cjs). Absent in older builds. */
   updateStatus?(): Promise<{ enabled: boolean; version: string; ready: { version: string } | null; error: string | null }>;
-  updateCheck?(): Promise<HostingAnswer<{ version: string; available: boolean }>>;
+  updateCheck?(): Promise<HostingAnswer<{ current: string; version: string; available: boolean; downloading: boolean; ready: boolean; manual: boolean }>>;
   updateInstall?(): Promise<void>;
   onUpdateReady?(cb: (info: { version: string }) => void): () => void;
   claudeStatus(): Promise<ClaudeStatus>;

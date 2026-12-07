@@ -28,6 +28,7 @@ import { newProject, openProject, saveProject } from '../project';
 import { pickFonts } from '../importer';
 import { setThemePref, useTheme } from '../theme';
 import { isElectron, native } from '../platform';
+import { checkForUpdates, useAppVersion } from '../updateCheck';
 import { copyProjectPath, fileName, renameProject } from '../workspace';
 import { toggleChat } from './ClaudePanel';
 import { dotColors, setProjectBrand, useActiveBrand, useBrands } from '../brand';
@@ -217,6 +218,7 @@ function ProjectName({ path }: { path: string }) {
 function SpreadMenu() {
   const { at, close, triggerProps } = useMenuButton();
   const theme = useTheme();
+  const version = useAppVersion();
   const set = useStore((s) => s.set);
   const items: MenuItem[] = [
     ...(isElectron ? [{ label: 'Go to project…', kbd: `${MOD}+K`, fn: () => openSwitcher() }, null] : [{ label: 'New project', fn: () => newProject() }]),
@@ -233,6 +235,7 @@ function SpreadMenu() {
     { label: 'Dark theme', checked: theme.pref === 'dark', fn: () => setThemePref('dark') },
     null,
     { label: 'Keyboard shortcuts', kbd: '?', fn: () => set({ modal: 'shortcuts' }) },
+    ...(native?.updateCheck ? [null, { label: 'Check for updates…', kbd: version ? `v${version}` : undefined, fn: () => void checkForUpdates() }] : []),
   ];
   return (
     <>
