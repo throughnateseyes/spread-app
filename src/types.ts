@@ -315,6 +315,10 @@ export interface Doc {
   coverOption?: { for?: string };
   /** How the post did on Instagram, pasted in by the user (src/performance.ts). */
   performance?: PostNumbers;
+  /** The words that go up with the post. Metadata, not design: a finished row's can still change. */
+  caption?: string;
+  /** The listing the row was made from, as its page said when it was last read (src/listing.ts). */
+  listing?: ListingInfo;
   /** The base unit of this board's spacing scale (src/scale.ts). Unset = decided by the board's size. */
   spaceUnit?: number;
   /** Email boards: the inbox lines that travel with the HTML (subject is also the HTML <title>). */
@@ -342,6 +346,25 @@ export interface FinishedInfo {
   why?: string;
   /** The library reference saved when it was finished. Finishing it again overwrites that one. */
   referenceId?: string;
+}
+
+/** What a listing page said, kept with the row so it can be compared later. */
+export interface ListingInfo {
+  url: string;
+  address: string | null;
+  unit: string | null;
+  price: number | null;
+  beds: number | null;
+  baths: number | null;
+  sqft: number | null;
+  neighborhood: string | null;
+  city: string | null;
+  unitFeatures: string[];
+  buildingFeatures: string[];
+  /** false once the page says it's off the market. */
+  available: boolean | null;
+  /** When the page was read (ms). */
+  readAt: number;
 }
 
 /** A post's numbers from Instagram's insights, entered by hand (no Instagram login). Counts are whole numbers. */

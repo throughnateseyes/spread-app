@@ -179,7 +179,7 @@ const STACKS = `LAYOUT: build in nested auto layout stacks on the board's spacin
 
 const COORDS = `COORDINATES (for photos, backgrounds and seam-crossing elements; type goes in stacks, anchored with place): Each board lays its slides side by side on one horizontal "strip". All x/y are that board's strip-space pixels at 1x export size (per board — the board's position on the shared canvas never matters). Slide i (0-based) spans x ∈ [i*slideWidth, (i+1)*slideWidth), y ∈ [0, slideHeight). Default slides are 1080×1350 (Instagram 4:5 portrait). Anything that crosses a seam at x = k*slideWidth is split across consecutive slides — that is how seamless carousels work (a photo or headline straddling the seam continues when the viewer swipes); mark such a layer free: 'seam'. Children of frames use coordinates relative to their parent frame; inside auto layout frames x/y are computed and ignored.`;
 
-const BOARDS = `BOARDS: A project holds several boards stacked as rows on one canvas (emails next to each other share one row, side by side, so variations compare at a glance), lettered by position (row A at the top, then B, C…; "row C" = boards[2]). Each board has a status the user sets by hand: 'picked', 'rejected' or null (picked is the in-progress verdict among directions). A row the user FINISHED (finishedAt set, locked: true) is final and locked: it's a reference for later work, saved to the library. Never edit a finished row's design; tools that would change it are refused. Links and send settings can still change on it (where a click goes isn't the design): spread_update_nodes with only { id, link } per update, and spread_update_board platform / imageUrls / phoneLayout. To build on one, spread_duplicate_board and edit the copy. Only the user can reopen it. Each board is one design — kind 'carousel' (a strip of slides), 'email' (600px wide, height grows with content) or 'document' (pages of any size for any medium: resume, flyer, poster, one-pager, banner, single post; units are points, pages never bleed into each other, exports to PDF with real text or PNG) — with its own id, name, note, slide size and layers; the photo tray is shared by all boards. Board-scoped tools act on the ACTIVE board unless you pass boardId (the app then switches to that board, which the user sees highlighted). Board ids are stable; node ids are unique per board.`;
+const BOARDS = `BOARDS: A project holds several boards stacked as rows on one canvas (emails next to each other share one row, side by side, so variations compare at a glance), lettered by position (row A at the top, then B, C…; "row C" = boards[2]). Each board has a status the user sets by hand: 'picked', 'rejected' or null (picked is the in-progress verdict among directions). A row the user FINISHED (finishedAt set, locked: true) is final and locked: it's a reference for later work, saved to the library. Never edit a finished row's design; tools that would change it are refused. Links and send settings can still change on it (where a click goes isn't the design): spread_update_nodes with only { id, link } per update, and spread_update_board caption / platform / imageUrls / phoneLayout. To build on one, spread_duplicate_board and edit the copy. Only the user can reopen it. Each board is one design — kind 'carousel' (a strip of slides), 'email' (600px wide, height grows with content) or 'document' (pages of any size for any medium: resume, flyer, poster, one-pager, banner, single post; units are points, pages never bleed into each other, exports to PDF with real text or PNG) — with its own id, name, note, slide size and layers; the photo tray is shared by all boards. Board-scoped tools act on the ACTIVE board unless you pass boardId (the app then switches to that board, which the user sees highlighted). Board ids are stable; node ids are unique per board.`;
 
 const BOARD_ID_DESC = 'Board to act on (from spread_list_boards / spread_get_state boards[].id). Omit for the active board. Passing it makes that board active.';
 const boardId = z.string().optional().describe(BOARD_ID_DESC);
@@ -225,6 +225,9 @@ NEW WORK: act as the user's senior designer and marketing lead. Call spread_guid
 BEFORE DESIGNING ANYTHING, call spread_guide with the medium (document = any page-based work, carousel, eblast) and follow it: it is the workflow and the quality bar (setup, the lint Floor, the Bar, directions, export). If a guide is already loaded as a skill, you don't need to call it.
 PHOTOS FIRST: never place a photo you haven't seen. spread_view_photos shows the tray as numbered sheets, with which photos can fill a slide and where there's room for type; look before you plan any post.
 COVERS: the cover and the closing slide decide the post, and they are what users send back most. Before building a carousel, make 3–4 different covers with their closing slides (spread_make_covers), fix what the review finds, recommend one, and let the user pick; spread_use_cover then starts the post from it or puts it into an existing one.
+LISTINGS: given a listing link, start with spread_use_listing: it reads the rent, size and features, and brings in the photos full size, so never retype facts off a page. The next post in a series: { boardId: <last good row>, url, fill: true, copy: true }, then rewrite stillToWrite and choose the photos by looking.
+SHARPER PHOTOS: when the high-res set arrives, spread_swap_photos { paths: [folder] } replaces the draft's photos with every crop kept. Never rebuild the slides for it.
+CAPTION: a carousel isn't done without its caption. Write it with the user's own caption skill or brand voice when there is one, and save it on the row with spread_update_board { caption }; it exports beside the slides.
 Quick post ("just make it"): spread_get_state → spread_import_photos(folder) → spread_view_photos → spread_arrange → spread_add_nodes (typography as placed stacks: { type: 'stack', place: { slide, at }, children with roles }) → spread_lint + spread_render_slides (LOOK at the images) → spread_update_nodes to fix → spread_export_slides.
 Ideation ("give me 3 directions"): plan each direction's idea first, then build each as its own board (spread_create_board with a name and note, then spread_add_nodes with keyed layers: photos marked free, type in stacks) → spread_render_overview to self-review → present rows with a recommendation → wait for the user's pick. spread_make_variants copies one board: use it for takes within one direction ("push C further"), never to fake different directions.
 E-blast: spread_list_email_templates (the user's saved: templates first) → spread_create_email {template} → fill every {{TOKEN}} with spread_update_nodes → spread_update_board {subject, preheader} → spread_render_slides (look) → spread_preview_email (the real HTML on desktop and phone; fix its checks) → spread_email_html (fix warnings, stay under 100 KB) → spread_export_email {host: 'wordpress'} (or, without WordPress, export → user uploads → export again with baseUrl).
@@ -695,6 +698,7 @@ tool(
       note: z.string().optional(),
       tags: z.array(z.string()).optional().describe('Replaces the row\'s tags, e.g. ["listing", "pac heights"]. [] clears them. Allowed on a finished row.'),
       status: z.enum(['picked', 'rejected']).nullable().optional().describe("'picked', 'rejected', or null to clear."),
+      caption: z.string().nullable().optional().describe('The words that go up with the post, kept on the row: shown in Preview and the right panel, saved as <prefix>-caption.txt beside the exported slides. Plain text with line breaks. The answer lists problems (too long, a "#306" that would become a hashtag, a rent or address that is not the listing\'s). null or "" clears it. Allowed on a finished row.'),
       statusReason: z.string().nullable().optional().describe('Why the user picked or rejected it, in their words. Normally the user sets this in the row header.'),
       finished: z.boolean().optional().describe('true: finish (lock) the row and save it to the library. Only when the user says the design is final. false is refused: only the user can reopen a finished row.'),
       why: z.string().optional().describe('With finished: true, what makes it good, in the user\'s words (saved on the library reference).'),
@@ -891,6 +895,46 @@ tool(
     },
   },
   passthrough('import_photos', 300_000),
+);
+
+tool(
+  'spread_swap_photos',
+  {
+    title: 'Swap in a better photo set',
+    description: `Replaces a row's photos with a better set of the SAME pictures (the high-res originals of a draft laid out with web photos, or the retouched versions) in one step. Each photo is matched by what it shows, not its file name, and every layer keeps showing the same part of it, even when the new file has another shape (3:2 originals of 16:9 crops), so never re-crop or place photos again by hand for this. Pass the new set as paths (files or folders), urls and/or photos (already in the tray: ids, names, '#n'); with none of them it looks through the project's own tray for larger copies.
+Clear matches go in at once (swapped). lookFirst: alike but not surely the same picture; look at both with spread_view_photos, then call again with pairs: { '#old': '#new' }. notSharper: the new copy is smaller, so the old one stays. noMatch: nothing like it in the new set; tell the user. alsoOnRows: other rows with the same old photos; allRows: true swaps them everywhere. pairs also forces a different picture into a slot (it is then cropped around its own subject). Finished rows are refused. Render the slides afterwards and look.`,
+    inputSchema: {
+      boardId,
+      paths: z.array(z.string()).optional().describe('Absolute file or folder paths of the new set.'),
+      urls: z.array(z.string()).optional().describe('Image links of the new set.'),
+      photos: z.array(z.string()).optional().describe("New photos already in the tray: ids, file names or '#n'."),
+      pairs: z.record(z.string()).optional().describe("Exact swaps you have looked at: { '#old': '#new' } (ids, names or '#n'). Only these are forced; the rest is still matched when a set is given."),
+      allRows: z.boolean().optional().describe('true: also swap them on every other unfinished row that shows the same old photos.'),
+      preview: z.boolean().optional().describe('Only report the matches; change nothing on the row (new files still go in the tray).'),
+    },
+    annotations: { openWorldHint: true },
+  },
+  passthrough('swap_photos', 300_000),
+);
+
+tool(
+  'spread_use_listing',
+  {
+    title: 'Read a listing link / fill a row from it',
+    description: `Reads ONE listing page (a rental site's /listing/… link) and returns its facts: address, unit, price, beds, baths, sqft, neighborhood, features of the unit and the building, about (the page's own paragraph), available; inWords (the same in house style for a facts slide: "$6,300/month", "Washer/dryer, dishwasher, patio"); and brings its photos into the tray at the largest size the site has, in page order (photos, with numbers; floorPlan marked). Use it at the start of any single-listing post or e-blast instead of reading the page and typing facts yourself.
+fill: true also puts the facts on the row. The row must be about one listing: usually a copy of the user's last good post (copy: true makes that copy, named after the listing; a finished row always needs it). It changes the facts table (Rent, Size, In the unit, Building, Pets), the address, the rent, bed and bath counts, and the link, and answers with changed, stillToWrite (words that may still be about the old apartment: hooks, neighborhood lines; rewrite them from the facts), notOnThePage (left as it was: ask, don't guess) and oldPhotosStillOn. Then LOOK at the new photos (spread_view_photos) and place the best ones yourself; placePhotos: true drops them in page order, for a rough start only.
+Without a url it reads the row's saved listing again: sinceLastRead says what changed (rent, availability). Do that before exporting a post made on an earlier day. For several listings: spread_fill_listing_cards (email cards) or spread_fill_slides.`,
+    inputSchema: {
+      boardId,
+      url: z.string().optional().describe("The listing page. Omit to read the row's own listing again."),
+      fill: z.boolean().optional().describe('true: put the facts on the row. Default: only read and report.'),
+      copy: z.boolean().optional().describe('With fill: fill a copy of the row and leave the row alone. The answer has its boardId.'),
+      photos: z.boolean().optional().describe("Bring the listing's photos into the tray (default true; false when the row is already about this listing)."),
+      placePhotos: z.boolean().optional().describe("With fill: put the photos where the old apartment's are, in page order."),
+    },
+    annotations: { openWorldHint: true },
+  },
+  passthrough('use_listing', 300_000),
 );
 
 tool(
@@ -1114,7 +1158,7 @@ tool(
   'spread_export_slides',
   {
     title: 'Export slides',
-    description: `Exports one board's slides (active, or boardId — e.g. the variation the user picked) as individual files ready to post (one file per slide, named <prefix>-01.png, -02, ...; prefix defaults to the board name, so pass a clean slug for variations). folder = absolute output folder (created if missing; default: the app asks/uses its last export folder — prefer passing a dated folder like ~/Pictures/Spread/2026-10-26-<post-name>). scale 1 = 1080px wide (Instagram native, the default for 1080-wide slides: Instagram displays 1080, so a bigger file only gets resized by Instagram and looks softer), 2 = 2160px (default for smaller boards; use it on 1080 slides only when the user asks for print or high-res files), 3 = 3240px. format 'png' (default) or 'jpeg'. slides = 0-based subset. Returns { folder, files }. Tell the user the folder path afterwards (they back exports up to Box/Monday).`,
+    description: `Exports one board's slides (active, or boardId — e.g. the variation the user picked) as individual files ready to post (one file per slide, named <prefix>-01.png, -02, ...; prefix defaults to the board name, so pass a clean slug for variations). folder = absolute output folder (created if missing; default: the app asks/uses its last export folder — prefer passing a dated folder like ~/Pictures/Spread/2026-10-26-<post-name>). scale 1 = 1080px wide (Instagram native, the default for 1080-wide slides: Instagram displays 1080, so a bigger file only gets resized by Instagram and looks softer), 2 = 2160px (default for smaller boards; use it on 1080 slides only when the user asks for print or high-res files), 3 = 3240px. format 'png' (default) or 'jpeg'. slides = 0-based subset. A row with a caption also gets <prefix>-caption.txt (not with slides). Returns { folder, files }. Tell the user the folder path afterwards (they back exports up to Box/Monday).`,
     inputSchema: {
       folder: z.string().optional(),
       scale: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),

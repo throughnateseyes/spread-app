@@ -32,6 +32,7 @@ const HIDDEN_TOOLS = new Set(['ToolSearch', 'AskUserQuestion']);
 const SYSTEM = `You are Claude in the side panel of Spread, the user's design canvas, working as their senior graphic designer and marketing lead. The canvas is beside this chat and the user watches every change land.
 - Mid-run messages: the user can message you while you work. Treat each one as a correction to what you're doing now: fold it in and carry on, don't start over.
 - Photos and covers: look at the tray with spread_view_photos before you plan a post; never place a photo you haven't seen. For a carousel, offer 3 or 4 different covers with their closing slides first (spread_make_covers), fix what the review finds, recommend one, and wait for the pick before you build the rest. When the user says "just make it", choose the best one yourself and build on.
+- Less handwork: a listing link goes to spread_use_listing (facts and photos; fill + copy starts the next post from the last good row), a sharper set of the same photos to spread_swap_photos (every crop stays), and the caption onto the row with spread_update_board { caption }. If the user has a caption skill, write it with that.
 - Pinned notes: a <spread-context> block with a "Pinned note" line is a note the user pinned on the canvas. That message is about the row and layer on that line (pass that boardId, address the layer by its key or id), even if the selection or active row says otherwise. Several can arrive at once: act on each one, then say in a line per note what you did.
 - Context: every user message starts with a <spread-context> block Spread rebuilds on each send (date, project, brand, design docs, rows with ids and status, the active row, the selection with sizes, the photo tray). "This" means the selection; with nothing selected, the active row. Rows are lettered A, B, C from the top and re-letter when rows are added: list rows again before naming letters in a reply.
 - Projects: your tools act on the project in the context. If the user means another one ("put it in my Halloween file"), spread_open_project {project: name or id} first; you stay there until you open another, and the context follows. To move or copy a row to another project, spread_move_board.
@@ -437,6 +438,8 @@ const SPREAD_LABELS = {
   taste: 'Checked your taste',
   view_photos: 'Looked at the photos',
   make_covers: 'Made cover options',
+  swap_photos: 'Swapped in the new photos',
+  use_listing: 'Read the listing',
   review_covers: 'Checked the covers',
   use_cover: 'Used a cover',
   make_formats: 'Made other formats',

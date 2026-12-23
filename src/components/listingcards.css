@@ -23,3 +23,15 @@
 .lc-failed b { color: var(--text); font-weight: 500; word-break: break-all; }
 .lc-status { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; }
 .lc-error { color: var(--danger-text); }
+
+/* Swap in a new photo set, Fill from a listing link */
+.lc-sub { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ps-photo { width: 104px; }
+.ps-photo img, .ps-photo span { display: block; width: 96px; height: 64px; border-radius: var(--radius); object-fit: cover; background: var(--well); }
+.ps-off { opacity: 0.4; }
+.ls-head { display: flex; gap: 12px; align-items: center; line-height: 1.5; }
+.ls-head img { width: 96px; height: 64px; border-radius: var(--radius); object-fit: cover; background: var(--well); }
+.ls-head b { font-weight: 600; }
+.ls-edits { max-height: 32vh; }
+.ls-off td { color: var(--muted); }
+.ls-check { margin: 4px 0 0; padding-left: 16px; color: var(--text); }

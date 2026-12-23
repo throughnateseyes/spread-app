@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { exportSlides } from '../exporter';
+import { captionFile, exportSlides } from '../exporter';
 import { isElectron, revealInFolder, saveFilesToFolder } from '../platform';
 import { MOD, useStore } from '../store';
 import { Button, Modal, NumberField, Row, Segmented, Toggle } from '../ui/controls';
@@ -13,10 +13,12 @@ interface Saved {
   format: 'png' | 'jpeg';
   quality: number;
   includeStrip: boolean;
+  /** Save the caption as a text file beside the slides. */
+  caption: boolean;
 }
 
 const KEY = 'spread.exportOptions';
-const DEFAULTS: Saved = { scale: 1, format: 'png', quality: 95, includeStrip: false };
+const DEFAULTS: Saved = { scale: 1, format: 'png', quality: 95, includeStrip: false, caption: true };
 
 function loadSaved(): Saved {
   try {
@@ -117,6 +119,7 @@ export default function ExportDialog() {
         prefix: prefix.trim().replace(/[\\/:*?"<>|]+/g, '-') || slugify(doc.name),
         onProgress: (d, t) => setProgress(`Rendering ${d} / ${t}…`),
       });
+      if (doc.caption && opts.caption) files.push(captionFile(doc.caption, prefix.trim().replace(/[\\/:*?"<>|]+/g, '-') || slugify(doc.name)));
       setProgress(out.folder ? 'Saving…' : 'Choose a folder…');
       const r = await saveFilesToFolder(files, { folder: out.folder });
       setProgress(null);
@@ -240,6 +243,7 @@ export default function ExportDialog() {
       {out.folder && <ExportFolderRow folder={out.folder} onChange={out.change} disabled={!!progress} />}
 
       <Toggle checked={opts.includeStrip} onChange={(v) => update({ includeStrip: v })} label="Also export the full strip (panorama preview)" />
+      {doc.caption && <Toggle checked={opts.caption} onChange={(v) => update({ caption: v })} label="Save the caption beside the slides" />}
 
       {done && (
         <div className="io-done">

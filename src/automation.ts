@@ -17,7 +17,7 @@ import { makeEffect } from './effects';
 import { normalizePaint } from './gradients';
 import { assetStats, clearAssets, isFontFile, isHeic, isImageFile, registerFont, registerImage, guessMime } from './assets';
 import { applyArrange, arrangeBoxes, ARRANGE_MODES, type ArrangeMode } from './arrange';
-import { exportSlides, renderBoardStripBase64, renderSlidesBase64, type RenderView } from './exporter';
+import { captionFile, exportSlides, renderBoardStripBase64, renderSlidesBase64, type RenderView } from './exporter';
 
 /** What to look for in each render view (returned with the images). */
 const VIEW_LOOK: Record<Exclude<RenderView, 'normal'>, string> = {
@@ -37,6 +37,10 @@ import { addFormatRows, subjectsFor } from './formatRows';
 import { cleanNumbers, FIELDS, keepRate, numbersLine, parseInsights, performanceReport } from './performance';
 import { compareOverlay, overlayFromBoard, overlayFromLibrary, overlayFromPath, overlaySummary, patchOverlay, removeOverlay } from './overlay';
 import { photoCell } from './importer';
+import { applySwap, planSwap, rowsWith, type SwapItem } from './photoswap';
+import { fillFromListing, listingChanges, listingPhotos, planListing, readListingPage } from './listing';
+import { captionProblems, captionStart, factsTable } from './facts';
+import { parseListingLinks } from './email/listings';
 import { contactSheet, fillsSlide, readPhoto, SHEET_PHOTOS } from './photosheet';
 import { coverFacts, coverProblems, isCoverOption, postFromCover, swapCover, tooAlike, type CoverFacts } from './covers';
 import { fieldNamed, photoFields, repeatHost, setRows, startRepeat, stopRepeat } from './repeat';
@@ -211,6 +215,36 @@ async function downloadPhotos(urls: string[]): Promise<{ metas: AssetMeta[]; sou
     }
   }
   return { metas, sources, skipped };
+}
+
+/** paths and urls of a call, as one list. */
+const sourcesParam = (p: Params): string[] => [...(Array.isArray(p.paths) ? p.paths : p.path ? [p.path] : []), ...(Array.isArray(p.urls) ? p.urls : [])].map((v) => String(v).trim()).filter(Boolean);
+
+/** Reads photos and fonts from files, folders and web links (paths, urls). They aren't in the tray yet: the caller adds them. */
+async function bringIn(p: Params): Promise<{ metas: AssetMeta[]; sources: Record<string, string>; fonts: string[]; skipped: string[] }> {
+  const all = sourcesParam(p);
+  // Web links download; everything else is a file or folder on disk.
+  const paths = all.filter((v) => !/^https?:\/\//i.test(v));
+  const files = paths.length ? await listFiles(paths) : [];
+  const { metas, sources, skipped } = await downloadPhotos(all.filter((v) => /^https?:\/\//i.test(v)));
+  const fonts: string[] = [];
+  for (const f of files) {
+    const name = f.split(/[\\/]/).pop()!;
+    try {
+      const nf = await readFile(f);
+      const blob = new Blob([nf.data as BlobPart], { type: guessMime(name) });
+      // HEIC is converted to JPEG inside registerImage.
+      if (isImageFile({ name }) || isHeic({ name })) metas.push(await registerImage(blob, name));
+      else if (isFontFile({ name })) {
+        const m = await registerFont(blob, name);
+        metas.push(m);
+        fonts.push(m.family!);
+      } else skipped.push(name);
+    } catch (e) {
+      skipped.push(`${name} (${(e as Error).message})`);
+    }
+  }
+  return { metas, sources, fonts, skipped };
 }
 
 function resolveAssetId(v: unknown): string | null {
@@ -749,7 +783,9 @@ function summary(detail: Detail = 'full') {
     boardId: d.id,
     kind: d.kind,
     note: d.note ?? null,
-    ...(d.finished ? { finished: { at: new Date(d.finished.at).toISOString(), why: d.finished.why ?? null, note: 'This row is finished and locked. Read it; to build on it, spread_duplicate_board and edit the copy. Links and send settings can still change: spread_update_nodes with only { id, link }, and spread_update_board platform / imageUrls / phoneLayout.' } } : {}),
+    ...(d.finished ? { finished: { at: new Date(d.finished.at).toISOString(), why: d.finished.why ?? null, note: 'This row is finished and locked. Read it; to build on it, spread_duplicate_board and edit the copy. Links and send settings can still change: spread_update_nodes with only { id, link }, and spread_update_board caption / platform / imageUrls / phoneLayout.' } } : {}),
+    ...(d.caption ? { caption: d.caption } : {}),
+    ...(d.listing ? { listing: { url: d.listing.url, address: d.listing.address, unit: d.listing.unit, price: d.listing.price, neighborhood: d.listing.neighborhood, readAt: new Date(d.listing.readAt).toISOString() } } : {}),
     ...rowsField(),
     brand: brandBrief(),
     ...(s.project.textStyles?.length || s.project.spacing?.length ? { styles: { text: s.project.textStyles?.map((x) => ({ id: x.id, name: x.name })) ?? [], spacing: s.project.spacing ?? [] } } : {}),
@@ -1527,6 +1563,7 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
     if (typeof p.note === 'string') patch.note = p.note;
     const tags = tagsParam(p.tags);
     if (tags) patch.tags = tags;
+    if (typeof p.caption === 'string' || p.caption === null) patch.caption = p.caption?.trim() || undefined;
     if (p.status === 'picked' || p.status === 'rejected' || p.status === null) {
       patch.status = p.status;
       if (p.status === null) patch.statusReason = null;
@@ -1546,7 +1583,9 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
       const r = await finishBoard(id, typeof p.why === 'string' ? p.why : undefined);
       return { finished: true, referenceId: r.referenceId, ...(r.error ? { referenceError: r.error } : {}), ...rowsField() };
     }
-    return { ...rowsField() };
+    const row = useStore.getState().project.boards.find((x) => x.id === id)!;
+    const warn = patch.caption ? captionProblems(patch.caption, row.listing) : [];
+    return { ...(patch.caption ? { caption: { characters: patch.caption.length, showsBeforeMore: captionStart(patch.caption), ...(warn.length ? { problems: warn } : {}) } } : {}), ...rowsField() };
   },
 
   list_library: (p) => listLibrary(p),
@@ -1666,40 +1705,105 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
   },
 
   async import_photos(p) {
-    const all: string[] = [...(Array.isArray(p.paths) ? p.paths : p.path ? [p.path] : []), ...(Array.isArray(p.urls) ? p.urls : [])].map((v) => String(v).trim()).filter(Boolean);
-    // Web links download straight into the tray; everything else is a file or folder on disk.
-    const urls = all.filter((v) => /^https?:\/\//i.test(v));
-    const paths = all.filter((v) => !/^https?:\/\//i.test(v));
-    if (!all.length) throw new Error('Pass paths: [file or folder paths] and/or urls: [image links]');
-    const files = paths.length ? await listFiles(paths) : [];
-    const metas: AssetMeta[] = [];
-    const skipped: string[] = [];
-    const fonts: string[] = [];
-    const got = await downloadPhotos(urls);
-    metas.push(...got.metas);
-    skipped.push(...got.skipped);
-    const sources = got.sources;
-    for (const f of files) {
-      const name = f.split(/[\\/]/).pop()!;
-      try {
-        const nf = await readFile(f);
-        const blob = new Blob([nf.data as BlobPart], { type: guessMime(name) });
-        // HEIC is converted to JPEG inside registerImage.
-        if (isImageFile({ name }) || isHeic({ name })) metas.push(await registerImage(blob, name));
-        else if (isFontFile({ name })) {
-          const m = await registerFont(blob, name);
-          metas.push(m);
-          fonts.push(m.family!);
-        } else skipped.push(name);
-      } catch (e) {
-        skipped.push(`${name} (${(e as Error).message})`);
-      }
-    }
+    if (!sourcesParam(p).length) throw new Error('Pass paths: [file or folder paths] and/or urls: [image links]');
+    const { metas, sources, fonts, skipped } = await bringIn(p);
     const s = useStore.getState();
     s.addAssets(metas);
     if (fonts.length) s.bumpFonts();
     s.set({ leftTab: 'photos' });
     return { assetIds: metas.filter((m) => m.kind === 'image').map((m) => m.id), photos: metas.filter((m) => m.kind === 'image').map((m) => ({ id: m.id, name: m.name, width: m.width, height: m.height, ...(sources[m.id] ? { url: sources[m.id] } : {}) })), fonts, skipped };
+  },
+
+  /**
+   * Puts a better set of the same photos on a row: each is found by what it shows and keeps its crop.
+   * Sure matches go in; doubtful ones are reported for a look, and `pairs` settles them.
+   */
+  async swap_photos(p) {
+    const boardId = useStore.getState().project.activeBoardId;
+    const got = sourcesParam(p).length ? await bringIn(p) : null;
+    const fresh = got ? got.metas.filter((m) => m.kind === 'image') : [];
+    // In the tray first, so the doubtful ones can be looked at and named in the next call.
+    if (got?.metas.length) useStore.getState().addAssets(got.metas);
+    const named = (Array.isArray(p.photos) ? p.photos : []).map(resolveAssetId).filter((v: string | null): v is string => !!v);
+    const forced: { from: string; to: string }[] = Object.entries((p.pairs ?? {}) as Record<string, unknown>).map(([a, b]) => ({ from: resolveAssetId(a)!, to: resolveAssetId(b)! }));
+    const d = () => useStore.getState().doc;
+    const set = [...fresh.map((m) => m.id), ...named];
+    const everything = !set.length && !forced.length;
+    const plan = set.length || everything ? await planSwap(boardId, everything ? trayPhotos(d()) : set, { sharper: everything }) : null;
+    const items = (plan?.items ?? []).filter((i) => !forced.some((f) => f.from === i.from));
+    const go = [...forced, ...items.filter((i) => i.match === 'same').map((i) => ({ from: i.from, to: i.to! }))];
+    const tray = trayPhotos();
+    const say = (id: string) => ({ n: tray.indexOf(id) + 1, name: d().assets[id]?.name ?? id, size: `${d().assets[id]?.width}x${d().assets[id]?.height}` });
+    const line = (i: SwapItem) => ({ slides: i.slides.map((x) => x + 1), old: say(i.from), ...(i.to ? { new: say(i.to), alike: Math.round(i.score * 100) / 100 } : {}) });
+    const maybe = items.filter((i) => i.match === 'maybe');
+    const smaller = items.filter((i) => i.match === 'smaller');
+    const none = items.filter((i) => i.match === 'none');
+    const already = items.filter((i) => i.match === 'already');
+    const swapped = go.map((g) => ({ old: say(g.from), new: say(g.to) }));
+    const rows = p.allRows ? [boardId, ...rowsWith(go.map((g) => g.from), boardId)] : [boardId];
+    const res = p.preview || !go.length ? null : await applySwap(rows, go);
+    const others = p.allRows ? [] : rowsWith(go.map((g) => g.from), boardId);
+    const letters = (ids: string[]) => ids.map((id) => rowLetter(useStore.getState().project.boards.findIndex((b) => b.id === id)));
+    return {
+      ...(p.preview ? { preview: true, wouldSwap: swapped } : { swapped, layers: res?.layers ?? 0 }),
+      ...(res && p.allRows ? { rows: letters(res.boards) } : {}),
+      ...(res?.moved.length ? { cropMoved: res.moved.map((m) => ({ row: letters([m.boardId])[0], slide: m.slide + 1 })), cropMovedNote: 'The new photo shows less at that edge than the old one, so the crop slid to stay inside it. Look at these slides.' } : {}),
+      ...(maybe.length ? { lookFirst: maybe.map(line), lookFirstNote: "Alike, but not surely the same picture (another angle, a retouch, or two near twins). Look at both with spread_view_photos { photos: ['#old', '#new'] }, then settle them with pairs: { '#old': '#new' }." } : {}),
+      ...(smaller.length ? { notSharper: smaller.map(line), notSharperNote: 'The new copy is smaller than the one on the row, so the old one stays.' } : {}),
+      ...(none.length ? { noMatch: none.map(line), ...(everything ? { noMatchNote: 'There is no larger copy of these in the project.' } : {}) } : {}),
+      ...(already.length ? { alreadyOnRow: already.map(line), alreadyOnRowNote: 'The new set holds these exact files, so there is nothing to change.' } : {}),
+      ...(plan?.unused.length && !everything ? { unusedNew: plan.unused.map(say) } : {}),
+      ...(plan?.linked.length ? { ownAddress: plan.linked, ownAddressNote: "These email pictures load from their own web address, so a photo swap wouldn't change what is sent. Change the address instead (spread_update_board imageUrls)." } : {}),
+      ...(others.length ? { alsoOnRows: letters(others), alsoOnRowsNote: 'These rows show the same old photos. allRows: true swaps them there too.' } : {}),
+      ...(got?.skipped.length ? { skipped: got.skipped } : {}),
+    };
+  },
+
+  /**
+   * Reads a listing page and, with fill, puts its facts on the row (or a copy). Without a url it reads
+   * the row's own listing again and says what changed.
+   */
+  async use_listing(p) {
+    const s = useStore.getState();
+    const b = s.doc;
+    const url = typeof p.url === 'string' && p.url.trim() ? (parseListingLinks(p.url)[0] ?? p.url.trim()) : b.listing?.url;
+    if (!url) throw new Error('Pass url: the listing page. (This row has no listing saved on it to read again.)');
+    if (p.fill && b.finished && !p.copy) throw new Error(`"${b.name}" is finished and locked. Pass copy: true to start the new post from it.`);
+    const f = await readListingPage(url);
+    const plan = planListing(b, f);
+    const wantPhotos = p.photos ?? !(plan.same && b.listing);
+    const photos = wantPhotos ? await listingPhotos(f) : null;
+    const facts = { address: f.address, unit: f.unit, price: f.price, beds: f.beds, baths: f.baths, sqft: f.sqft, neighborhood: f.neighborhood, city: f.city, available: f.available, unitFeatures: f.unitFeatures, buildingFeatures: f.buildingFeatures, about: f.about };
+    const changes = b.listing && plan.same ? listingChanges(b.listing, f) : null;
+    let filled: Params = {};
+    if (p.fill) {
+      if (plan.several.length) throw new Error(`This row names several listings (${plan.several.join(', ')}), so one page can't fill it. For a roundup use spread_fill_slides; for email cards spread_fill_listing_cards.`);
+      const r = await fillFromListing(b.id, f, { copy: !!p.copy, photos, place: !!p.placePhotos });
+      const tray = trayPhotos();
+      filled = {
+        boardId: r.boardId,
+        changed: r.plan.edits.map(({ id, what, from, to }) => ({ id, what, from, to })),
+        ...(r.plan.check.length ? { stillToWrite: r.plan.check, stillToWriteNote: 'Words that may still be about the other apartment. Rewrite each one that is, from the facts.' } : {}),
+        ...(r.plan.missing.length ? { notOnThePage: r.plan.missing } : {}),
+        ...(r.placed ? { photosPlaced: r.placed } : {}),
+        ...(r.oldPhotos.length ? { oldPhotosStillOn: r.oldPhotos.map((id) => ({ n: tray.indexOf(id) + 1, name: useStore.getState().doc.assets[id]?.name })) } : {}),
+        ...(r.links ? { linksChanged: r.links } : {}),
+        ...(r.captionProblems.length ? { captionProblems: r.captionProblems } : {}),
+        ...rowsField(),
+      };
+      if (p.copy) window.dispatchEvent(new CustomEvent('spread:fit', { detail: 'all' }));
+    } else if (photos?.metas.length) s.addAssets(photos.metas);
+    const tray = trayPhotos();
+    return {
+      url: f.url,
+      facts,
+      inWords: factsTable(f),
+      ...(f.available === false ? { warning: 'The page says this apartment is off the market.' } : {}),
+      ...(changes ? { sinceLastRead: changes.length ? changes : 'Nothing changed.' } : {}),
+      ...(photos ? { photos: photos.metas.map((m) => ({ n: tray.indexOf(m.id) + 1, name: m.name, size: `${m.width}x${m.height}`, ...(photos.floorPlans.includes(m.id) ? { floorPlan: true } : {}) })), ...(photos.skipped.length ? { skipped: photos.skipped } : {}) } : {}),
+      ...filled,
+      ...(!p.fill && plan.same && plan.edits.length ? { rowIsBehind: plan.edits.map(({ what, from, to }) => ({ what, from, to })), rowIsBehindNote: 'fill: true changes these on the row.' } : {}),
+    };
   },
 
   /**
@@ -2161,6 +2265,8 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
       prefix: p.prefix ?? safeFileName(s.doc.name),
       includeStrip: !!p.includeStrip,
     });
+    // The caption goes up with the post, so it is saved beside the whole set.
+    if (s.doc.caption && !p.slides) files.push(captionFile(s.doc.caption, p.prefix ?? safeFileName(s.doc.name)));
     await writeFiles(folder, files.map((f) => ({ name: f.name, data: f.blob })));
     s.toast(`Exported ${files.length} files`, 'success');
     return { folder, files: files.map((f) => f.name) };
@@ -2624,9 +2730,9 @@ Object.assign(handlers, listingHandlers);
 const REOPEN_ONLY_USER = 'Only the user can reopen a finished row.';
 
 /** Methods that change the design of the board they act on (params.boardId, else the active board). */
-const DESIGN_WRITES = new Set(['add_nodes', 'fill_slides', 'update_nodes', 'delete_nodes', 'duplicate_nodes', 'wrap_nodes', 'repeat', 'arrange', 'set_document', 'add_email_section', 'fill_listing_cards', 'delete_board']);
+const DESIGN_WRITES = new Set(['add_nodes', 'fill_slides', 'swap_photos', 'update_nodes', 'delete_nodes', 'duplicate_nodes', 'wrap_nodes', 'repeat', 'arrange', 'set_document', 'add_email_section', 'fill_listing_cards', 'delete_board']);
 /** update_board params that are fine on a finished row. */
-const FINISHED_BOARD_OK = new Set(['boardId', 'name', 'note', 'tags', 'finished', 'why', 'platform', 'imageUrls', 'phoneLayout']);
+const FINISHED_BOARD_OK = new Set(['boardId', 'name', 'note', 'tags', 'caption', 'finished', 'why', 'platform', 'imageUrls', 'phoneLayout']);
 
 /** Whether this call would change a finished row's design. */
 /** An update_nodes call that only sets or removes links: where a click goes, not the design. */

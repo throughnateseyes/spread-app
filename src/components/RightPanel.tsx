@@ -1,5 +1,6 @@
 import { RepeatSection } from './RepeatDialog';
 import { openListingCards } from './ListingCardsDialog';
+import { PostSection } from './PostSection';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MOD, useLayout, useStore } from '../store';
 import { absoluteBox, inAutoLayout, type LayoutMap } from '../layout';
@@ -320,6 +321,7 @@ function DocumentPanel() {
       )}
 
       {email && <InboxSection />}
+      <PostSection />
       {email && <LinksPanel />}
       <OverlaySection />
 

@@ -1,3 +1,4 @@
+import { captionStart } from '../facts';
 import { useEffect, useRef, useState } from 'react';
 import { IconButton, Segmented } from '../ui/controls';
 import { IconBookmark, IconChevronLeft, IconChevronRight, IconClose, IconComment, IconHeart, IconMore, IconShare } from '../ui/icons';
@@ -154,7 +155,7 @@ export default function PreviewModal() {
             <IconBookmark size={24} />
           </div>
           <div className="ig-caption">
-            <b>your_account</b> Caption goes here…
+            <b>your_account</b> <PreviewCaption text={doc.caption ?? ''} />
             <div className="ig-muted">View all comments</div>
           </div>
         </div>
@@ -182,5 +183,21 @@ export default function PreviewModal() {
 
       {urls && mode === 'post' && <div className="preview-hint">Swipe, drag or use ← → to check every seam.</div>}
     </div>
+  );
+}
+
+/** The caption as the feed shows it: the start, then "more". */
+function PreviewCaption({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  if (!text.trim()) return <span className="ig-muted">No caption yet. Write it in the right panel, under Post.</span>;
+  const start = captionStart(text);
+  if (open || start === text.trim()) return <span className="ig-text">{text.trim()}</span>;
+  return (
+    <span className="ig-text">
+      {start}{' '}
+      <button className="ig-morelink" onClick={() => setOpen(true)}>
+        more
+      </button>
+    </span>
   );
 }

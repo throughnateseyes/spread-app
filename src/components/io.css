@@ -51,7 +51,9 @@
 .ig-dots { position: absolute; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; }
 .ig-dots span { width: 6px; height: 6px; border-radius: 50%; background: #555; transition: background-color 0.15s; }
 .ig-dots span.on { background: var(--accent); }
-.ig-caption { padding: 2px 12px 14px; line-height: 1.45; }
+.ig-caption { padding: 2px 12px 14px; line-height: 1.45; max-height: 220px; overflow: auto; }
+.ig-text { white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
+.ig-morelink { padding: 0; border: none; background: none; color: var(--muted); cursor: pointer; }
 
 .ig-profile { display: flex; align-items: center; gap: 14px; padding: 16px 14px; }
 .ig-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }

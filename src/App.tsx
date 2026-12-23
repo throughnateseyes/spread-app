@@ -9,6 +9,8 @@ import PreviewModal from './components/PreviewModal';
 import ArrangeDialog from './components/ArrangeDialog';
 import RepeatDialog from './components/RepeatDialog';
 import ListingCardsDialog from './components/ListingCardsDialog';
+import ListingDialog from './components/ListingDialog';
+import PhotoSwapDialog from './components/PhotoSwapDialog';
 import StylesDialog from './components/StylesPanel';
 import EmailExportDialog from './components/EmailExportDialog';
 import InboxPreviewDialog from './components/InboxPreview';
@@ -108,6 +110,8 @@ export default function App() {
       {modal === 'arrange' && <ArrangeDialog />}
       {modal === 'repeat' && <RepeatDialog />}
       <ListingCardsDialog />
+      <ListingDialog />
+      <PhotoSwapDialog />
       {modal === 'styles' && <StylesDialog />}
       {modal === 'storage' && <StorageDialog />}
       {modal === 'shortcuts' && (

@@ -15,7 +15,7 @@ const GAP = 8;
 export const SHEET_PHOTOS = 25;
 
 /** A small canvas of a photo (its preview or stored thumbnail), or null when it can't be read. */
-async function picture(id: string): Promise<{ src: CanvasImageSource; w: number; h: number; close: () => void } | null> {
+export async function picture(id: string): Promise<{ src: CanvasImageSource; w: number; h: number; close: () => void } | null> {
   const p = peekPreview(id);
   if (p) return { src: p, w: p.width, h: p.height, close: () => {} };
   await ensureThumb(id, PRIORITY.now);

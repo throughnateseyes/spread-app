@@ -179,6 +179,44 @@ export function pickFolder() {
   });
 }
 
+/** Asks for photos, or a whole folder of them. Resolves to nothing when the picker is closed. */
+export function choosePhotos(folder: boolean): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.style.display = 'none';
+    if (folder) input.setAttribute('webkitdirectory', '');
+    else input.accept = 'image/*,.heic,.heif';
+    const end = (files: File[]) => {
+      input.remove();
+      resolve(files);
+    };
+    input.addEventListener('change', () => end(Array.from(input.files ?? [])));
+    input.addEventListener('cancel', () => end([]));
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
+/** Brings photos into the tray without placing them. Returns them in file name order, once each. */
+export async function importToTray(files: File[], onProgress?: (done: number, total: number) => void): Promise<{ metas: AssetMeta[]; failed: string[] }> {
+  const images = sortFiles(files).filter((f) => !f.name.startsWith('.') && (isImageFile(f) || isHeic(f)));
+  const metas: AssetMeta[] = [];
+  const failed: string[] = [];
+  for (let i = 0; i < images.length; i++) {
+    onProgress?.(i + 1, images.length);
+    try {
+      const { meta } = await importImage(images[i], images[i].name, { source: sourceOf(images[i]) });
+      if (!metas.some((m) => m.id === meta.id)) metas.push(meta);
+    } catch {
+      failed.push(images[i].name);
+    }
+  }
+  if (metas.length) useStore.getState().addAssets(metas);
+  return { metas, failed };
+}
+
 /** Picks one image and puts it into an existing image node. */
 export function pickReplacement(targetImageId: string) {
   const input = document.createElement('input');

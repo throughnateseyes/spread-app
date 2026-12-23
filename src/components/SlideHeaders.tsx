@@ -13,6 +13,8 @@ import { isElectron } from '../platform';
 import { askSaveToLibrary } from './LibraryDialogs';
 import { finishBoard, finishedDate, reopenBoard } from '../library';
 import { openListingCards } from './ListingCardsDialog';
+import { openListing } from './ListingDialog';
+import { openPhotoSwap } from './PhotoSwapDialog';
 import { REASON_SEP, splitReasons } from '../taste';
 import { addFormatRows, formatLabel } from '../formatRows';
 import { FORMAT_IDS, type FormatId } from '../formats';
@@ -402,7 +404,9 @@ const BoardChrome = memo(function BoardChrome({
           null,
         ]
       : []),
+    { label: 'Fill from a listing link…', fn: () => openListing(board.id) },
     ...(isEmail ? [{ label: 'Fill cards from listing links…', fn: () => openListingCards(board.id) }] : []),
+    { label: 'Swap in a new photo set…', fn: () => openPhotoSwap(board.id) },
     { label: 'Export this row…', fn: () => (activate(), s().set({ modal: 'export' })) },
     ...(board.kind === 'email' && isElectron ? [{ label: 'Save as PDF…', fn: () => (activate(), s().set({ modal: 'pdf' })) }] : []),
     ...(isElectron
@@ -422,6 +426,7 @@ const BoardChrome = memo(function BoardChrome({
   ];
   const finishedItems: MenuItem[] = [
     { label: 'Duplicate to edit', fn: () => duplicateRow(board.id) },
+    { label: 'New post from a listing link…', fn: () => openListing(board.id) },
     { label: 'Reopen', fn: () => reopenBoard(board.id) },
     ...formatItems,
   ];

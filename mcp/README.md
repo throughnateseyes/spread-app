@@ -40,6 +40,8 @@ Every tool carries MCP safety hints: looking tools are marked read-only, and onl
 | `spread_list_styles` | Text styles and spacing tokens, plus text that has no style yet |
 | `spread_save_styles` | Add or change named styles; every linked layer on every board follows |
 | `spread_import_photos` | Import files or folders (images and fonts) by absolute path, or images from web links (`urls`) |
+| `spread_swap_photos` | Replace a row's photos with a better set of the same pictures (files, folders, links or the tray). Matched by what they show; every crop is kept. Doubtful matches are reported, `pairs` settles them, `allRows` does every row |
+| `spread_use_listing` | Read a listing page: facts, features, and its photos into the tray at full size. `fill` puts the facts on the row (`copy`: on a copy of it) and lists what is left to write; without `url` it re-reads the row's listing and says what changed |
 | `spread_fill_slides` | Lay out a whole carousel from a slide list (cover / item / cta), copying the row's template slides and setting words and photos |
 | `spread_list_photos` | Page the shared photo tray: `query` (file name), `unused`, `boardId` (photos on that row), `offset`, `limit` (default 50); each photo says whether and on which rows it's used |
 | `spread_view_photos` | The tray as pictures: numbered contact sheets, and per photo whether it fills a slide sharp, the crop that keeps its subject, and which parts are quiet enough for type. `'#14'` works as a photo reference in every tool. Read-only |
@@ -93,7 +95,7 @@ A **finished** row (the user pressed Finish) is locked: every tool that would ch
 | `spread_design_notes` | The user's design notes: lessons from finished work, kept across projects (also appended to every `spread_guide`) |
 | `spread_add_design_notes` | Save lessons from a finished piece (or rewrite the notes) |
 | `spread_duplicate_board` | Plain copy of a row N times, with `names[]` and `notes[]`; copies land directly below |
-| `spread_update_board` | Rename a row, edit its note, set its `status` (`picked` / `rejected` / null), or `finished: true` (only when the user says it's final: locks it and saves it to the library) |
+| `spread_update_board` | Rename a row, edit its note, save its `caption` (exported beside the slides), set its `status` (`picked` / `rejected` / null), or `finished: true` (only when the user says it's final: locks it and saves it to the library) |
 | `spread_delete_board` | Delete a row (not the last one, and not a finished one) |
 | `spread_render_overview` | One full-strip image per row, each labelled "Row C (3) — name — [status] — note — boardId". Without `boardIds`, a project with more than 8 rows renders the active row and its neighbours (8 rows) and says so |
 

@@ -205,6 +205,7 @@ export async function createFromTemplate(id: string, opts: { name?: string; note
   if (t.scope !== 'board') throw new Error(`"${t.name}" is a section; insert it into an email board instead.`);
   const board = cloneBoard(await unpackTemplate(t, opts.photoIds), opts.name ?? t.name);
   board.statusReason = null;
+  delete board.caption; // it was written for the post the template came from
   if (opts.note !== undefined) board.note = opts.note;
   const s = useStore.getState();
   const boardId = s.addBoard(board, s.project.activeBoardId);

@@ -138,7 +138,7 @@ interface State {
   moveBoard: (id: string, dir: -1 | 1) => void;
   /** Moves a board so it ends up at `index` (0 = the top row), in one undo step. */
   moveBoardTo: (id: string, index: number) => void;
-  updateBoard: (id: string, patch: Partial<Pick<Doc, 'name' | 'note' | 'status' | 'statusReason' | 'email' | 'finished' | 'tags' | 'performance'>>) => void;
+  updateBoard: (id: string, patch: Partial<Pick<Doc, 'name' | 'note' | 'status' | 'statusReason' | 'email' | 'finished' | 'tags' | 'performance' | 'caption' | 'listing'>>) => void;
 
   select: (ids: string[]) => void;
   setTool: (t: Tool) => void;

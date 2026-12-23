@@ -307,3 +307,8 @@
 /* Quiet role name under the gap field: "related", or "off scale" when the value isn't on the board's scale. */
 .space-hint { font-size: 11px; line-height: 16px; color: var(--muted); padding-left: 4px; }
 .space-hint.off { color: var(--warn); }
+.post-caption { min-height: 64px; }
+.post-listing { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.post-listing span { flex: none; }
+.post-listing a { color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-listing a:hover { text-decoration: underline; }

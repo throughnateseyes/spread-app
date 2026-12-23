@@ -8,7 +8,10 @@
 //   the Mission, San Francisco. $11,200/mo." (the price only while it's on the market).
 // - The details card: <h3>Mission</h3> <h1>123 Main Street</h1> <div>Unit 8</div>, then
 //   "3 Bed", "2 Bath", "1,101 SQFT" and "$11,200 / MONTH".
-// - Gallery <img src="https://dam.getresi.co/<id>/conversions/<name>-full.jpg"> in page order.
+// - Gallery <img src="https://dam.getresi.co/<id>/conversions/<name>-full.jpg"> in page order; since
+//   December 2026 the links are https://dam.getresi.co/i/full/1920/<id>/<name>.jpg.
+// - <h2>Key Features</h2> and <h2>Building Features</h2>, each a list of <h3 class="el-title">; the
+//   building's also opens with a paragraph about it.
 // - A second, site-wide set of og: tags further down ("News and Articles", a generic photo):
 //   only the first of each tag is the listing's, an image after the second title isn't, and when
 //   the page has DAM photos only those count.
@@ -32,6 +35,12 @@ export interface ListingFacts {
   city: string | null;
   /** Photo URLs, best first (floor plans last). */
   photos: string[];
+  /** What the unit has, as the page lists it ("Dishwasher", "In-Unit Washer/Dryer"); beds, baths and size left out. */
+  unitFeatures: string[];
+  /** What the building has ("Elevator", "Pet Friendly"). */
+  buildingFeatures: string[];
+  /** The page's paragraph about the building. */
+  about: string | null;
   /** false when the page says it's off the market (no price is shown then). */
   available: boolean | null;
   /** The page title, for pages that aren't listings. */
@@ -152,10 +161,20 @@ const isDam = (url: string) => {
   }
 };
 
+/** A DAM photo's own address, { id, name }, from any of the shapes the site links to. */
+function damPhoto(u: URL): { id: string; name: string } | null {
+  if (u.hostname !== DAM_HOST) return null;
+  // Already resized (/cdn-cgi/image/<options>/…), or a fixed-width variant (/i/full/1920/…).
+  const path = u.pathname.replace(/^\/cdn-cgi\/image\/[^/]*\//, '/').replace(/^\/i\/[^/]+\/\d+\//, '/').replace(/^\/+/, '');
+  const m = /^(\d+)\/(.+)$/.exec(path);
+  return m ? { id: m[1], name: m[2] } : null;
+}
+
 /**
  * A photo cropped to exactly widthPx × heightPx on the server. Resi's DAM (dam.getresi.co) runs
- * Cloudflare's resizer, so `/cdn-cgi/image/width=…,height=…,fit=cover/<path>` returns that size,
- * cropped from the centre. Other hosts come back unchanged.
+ * Cloudflare's resizer, so `/cdn-cgi/image/width=…,height=…,fit=cover/<id>/<name>` returns that size,
+ * cropped from the centre. (It refuses the /i/full/1920/ links with a 508, so those are unwrapped.)
+ * Other hosts come back unchanged.
  */
 export function croppedPhotoUrl(url: string, widthPx: number, heightPx: number): string {
   let u: URL;
@@ -164,15 +183,69 @@ export function croppedPhotoUrl(url: string, widthPx: number, heightPx: number):
   } catch {
     return url;
   }
-  if (u.hostname !== DAM_HOST) return url;
+  const p = damPhoto(u);
+  if (!p) return url;
   const w = Math.max(1, Math.round(widthPx));
   const h = Math.max(1, Math.round(heightPx));
-  // Already resized: swap the options, keep the photo.
-  const path = u.pathname.replace(/^\/cdn-cgi\/image\/[^/]*\//, '/').replace(/^\/+/, '');
-  return `https://${DAM_HOST}/cdn-cgi/image/width=${w},height=${h},fit=cover/${path}${u.search}`;
+  return `https://${DAM_HOST}/cdn-cgi/image/width=${w},height=${h},fit=cover/${p.id}/${p.name}${u.search}`;
 }
 
+/**
+ * Where to download a photo from, largest first: the DAM's 2000px "full" copy, then the photo itself.
+ * Not every photo has the copy, so try them in order.
+ */
+export function photoSources(url: string): string[] {
+  try {
+    const p = damPhoto(new URL(url));
+    if (!p) return [url];
+    if (p.name.startsWith('conversions/')) return [url];
+    const stem = p.name.replace(/\.[^.]+$/, '');
+    return [`https://${DAM_HOST}/${p.id}/conversions/${stem}-full.jpg`, `https://${DAM_HOST}/${p.id}/${p.name}`, url];
+  } catch {
+    return [url];
+  }
+}
+
+/** "12-Oak-Unit-1-Kitchen.jpg": what to call a downloaded photo. */
+export function photoName(url: string): string {
+  const file = url.split(/[?#]/)[0].split('/').pop() ?? '';
+  let name = file;
+  try {
+    name = decodeURIComponent(file);
+  } catch {
+    // keep it as written
+  }
+  return name.replace(/-full(\.[a-z]+)$/i, '$1') || 'photo.jpg';
+}
+
+export const isFloorPlan = (url: string) => FLOOR_PLAN.test(photoName(url).replace(/_/g, ' ')) || FLOOR_PLAN.test(url);
+
 const FLOOR_PLAN = /floor[\s_-]?plan|site[\s_-]?plan/i;
+
+// ---------- features ----------
+
+/** The part of the page under a heading, up to the next heading of the same level. */
+function sectionAfter(page: string, heading: RegExp): string {
+  for (const m of page.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)) {
+    if (!heading.test(clean(m[1]) ?? '')) continue;
+    const rest = page.slice(m.index + m[0].length);
+    const end = rest.search(/<h2\b/i);
+    return end >= 0 ? rest.slice(0, end) : rest;
+  }
+  return '';
+}
+
+/** Beds, baths and square feet are facts of their own, not features. */
+const NOT_A_FEATURE = /^(studio|[\d.,]+\s*(beds?|bedrooms?|baths?|bathrooms?|sq\.?\s*ft))$/i;
+
+function featureList(section: string): string[] {
+  const out: string[] = [];
+  for (const m of section.matchAll(/<h3\b[^>]*class\s*=\s*["'][^"']*\bel-title\b[^"']*["'][^>]*>([\s\S]*?)<\/h3>/gi)) {
+    const t = clean(m[1]);
+    if (t && t.length <= 60 && !NOT_A_FEATURE.test(t) && !out.includes(t)) out.push(t);
+  }
+  return out;
+}
 
 // ---------- the parser ----------
 
@@ -246,6 +319,9 @@ export function parseListingPage(html: string, url: string): ListingFacts {
   // A floor plan is a poor card photo: keep it, last.
   photos.sort((a, b) => Number(FLOOR_PLAN.test(a)) - Number(FLOOR_PLAN.test(b)));
 
+  const building = sectionAfter(page, /^building features$/i);
+  const paragraphs = [...building.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map((m) => clean(m[1])).filter((t): t is string => !!t && t.length > 40);
+
   const facts: ListingFacts = {
     url,
     address,
@@ -258,6 +334,9 @@ export function parseListingPage(html: string, url: string): ListingFacts {
     neighborhood,
     city,
     photos,
+    unitFeatures: featureList(sectionAfter(page, /^key features$/i)),
+    buildingFeatures: featureList(building),
+    about: paragraphs.join('\n\n') || null,
     available,
     title: title ? title.replace(/\s*\|\s*[^|]+$/, '').trim() || title : null,
     missing: [],

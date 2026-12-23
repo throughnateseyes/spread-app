@@ -62,6 +62,12 @@ To build an installer, run `npm run dist:win` (an NSIS installer in `release/`; 
 
 **E-blasts:** **New → Email** and pick one of your templates or a built-in one (Listing spotlight, Newsletter, Resident notice, Event) or Blank. Add sections from **Section** in the dock. Set the subject and preview text under **Inbox** in the right panel. **Export → Upload to WordPress** uploads the images to your media library and copies HTML that points at them; without WordPress, upload the images yourself and enter their base URL.
 
+**Listings:** a row's ⋯ menu has **Fill from a listing link**. Paste the link and Spread reads the rent, size, features and photos off the page, shows what would change, and fills the row or a new copy of it (the quick way to start the next post from the last one). It lists the lines that are still yours to write. Open it again later to see whether the rent has changed.
+
+**Better photos later:** **Swap in a new photo set** in the same menu replaces a draft's photos with sharper versions of the same pictures. Pick the folder; each photo is matched by what it shows, whatever the file is called, and keeps its crop.
+
+**Captions:** write the caption under **Post** in the right panel. It stays with the row, shows in **Preview**, and is saved as a text file beside the exported slides.
+
 **Library:** a row's ⋯ menu has **Save as template** and **Save as reference**; right-click an email section to save just that block. Templates show up in New board and the Section menu of every project. References are designs you rate highly, with a line on why, and Claude looks at them before designing something similar. **Spread menu → Library…** manages both.
 
 **Home and tabs:** the house icon opens Home, which shows every project with a thumbnail. Filter by Social, Email or Pages, search by name, and drag a card onto a folder to organize. Keep separate work in separate projects (one for each building's e-blasts, one for the newsletter) and open as many as you like: each gets a tab above the toolbar. **Ctrl+K** jumps to any project by name. A row's ⋯ menu has **Copy to another project…**, and copying and pasting layers works between tabs, photos included. Open tabs come back when you restart.

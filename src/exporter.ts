@@ -378,3 +378,6 @@ export async function renderBackdrops(indices: number[], hideIds: Set<string>, s
   );
   return out;
 }
+
+/** The caption as a text file that sorts after the slides it goes up with. */
+export const captionFile = (caption: string, prefix: string) => ({ name: `${prefix}-caption.txt`, blob: new Blob([caption.trim() + '\n'], { type: 'text/plain;charset=utf-8' }) });
