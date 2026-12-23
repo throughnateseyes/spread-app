@@ -223,7 +223,9 @@ FEWER CALLS: chain steps with spread_batch (e.g. update_nodes → lint → rende
 BIG PROJECTS: a project can hold hundreds of rows and thousands of photos, so project-wide answers are windowed. Past 12 rows, get_state and the board tools list the active row, 3 either side and rows whose status changed since your last change (boardCount says how many there are); spread_list_boards { query, status, finished, kind, since, offset, limit } finds any other row. get_state photos lists only the photos on the active row (photoCount, unusedPhotoCount for the tray); spread_list_photos { query, unused, boardId, offset, limit } pages the tray. get_feedback lists the active row and rows changed since your last change, with counts for the rest (boardIds or all: true to widen). render_overview without boardIds renders at most 8 rows around the active one. get_state detail 'summary' is the cheapest look at a board (top-level outline and counts).
 NEW WORK: act as the user's senior designer and marketing lead. Call spread_guide('director') first and run its brief: one round of questions with options (how many directions, which territory), a strategy line, and direction concepts the user approves before you build. Skip the questions only when the brief is already complete or the user says "just make it".
 BEFORE DESIGNING ANYTHING, call spread_guide with the medium (document = any page-based work, carousel, eblast) and follow it: it is the workflow and the quality bar (setup, the lint Floor, the Bar, directions, export). If a guide is already loaded as a skill, you don't need to call it.
-Quick post: spread_get_state → spread_import_photos(folder) → spread_arrange → spread_add_nodes (typography as placed stacks: { type: 'stack', place: { slide, at }, children with roles }) → spread_lint + spread_render_slides (LOOK at the images) → spread_update_nodes to fix → spread_export_slides.
+PHOTOS FIRST: never place a photo you haven't seen. spread_view_photos shows the tray as numbered sheets, with which photos can fill a slide and where there's room for type; look before you plan any post.
+COVERS: the cover and the closing slide decide the post, and they are what users send back most. Before building a carousel, make 3–4 different covers with their closing slides (spread_make_covers), fix what the review finds, recommend one, and let the user pick; spread_use_cover then starts the post from it or puts it into an existing one.
+Quick post ("just make it"): spread_get_state → spread_import_photos(folder) → spread_view_photos → spread_arrange → spread_add_nodes (typography as placed stacks: { type: 'stack', place: { slide, at }, children with roles }) → spread_lint + spread_render_slides (LOOK at the images) → spread_update_nodes to fix → spread_export_slides.
 Ideation ("give me 3 directions"): plan each direction's idea first, then build each as its own board (spread_create_board with a name and note, then spread_add_nodes with keyed layers: photos marked free, type in stacks) → spread_render_overview to self-review → present rows with a recommendation → wait for the user's pick. spread_make_variants copies one board: use it for takes within one direction ("push C further"), never to fake different directions.
 E-blast: spread_list_email_templates (the user's saved: templates first) → spread_create_email {template} → fill every {{TOKEN}} with spread_update_nodes → spread_update_board {subject, preheader} → spread_render_slides (look) → spread_preview_email (the real HTML on desktop and phone; fix its checks) → spread_email_html (fix warnings, stay under 100 KB) → spread_export_email {host: 'wordpress'} (or, without WordPress, export → user uploads → export again with baseUrl).
 LIBRARY: the user's saved templates and references (spread_list_library). Before designing something new, look at the references of the same kind (Read their images) and follow what the user said makes them good. Finishing a row saves it as a reference too (finishedAt on the reference), and earlier finished rows in the project are the bar for the next piece of the same kind (spread_list_boards { finished: true, kind, limit: 5 } gives the newest): look at them first, and never edit one. Rows can carry tags naming the series they belong to ("listing", "sf-monthly"): in a big project, find earlier finished rows of the same series with spread_list_boards { finished: true, tag }, and tag the new row to match (spread_create_board / spread_update_board tags). When the user loves a result, offer once to save it as a reference (spread_save_reference) or a template (spread_save_template).
@@ -238,7 +240,7 @@ ${COORDS}`,
 
 // Safety hints on every tool, so clients can ask less often: looking is read-only, and only a few
 // tools can lose work (deleting rows or layers, replacing the open project).
-const READ_ONLY_TOOLS = new Set(['spread_design_notes', 'spread_send_check', 'spread_history', 'spread_compare_overlay', 'spread_preview_email', 'spread_list_styles', 'spread_list_links', 'spread_list_projects', 'spread_list_library', 'spread_guide', 'spread_get_state', 'spread_list_boards', 'spread_list_photos', 'spread_get_feedback', 'spread_taste', 'spread_performance', 'spread_render_overview', 'spread_render_slides', 'spread_list_email_templates', 'spread_email_html', 'spread_list_fonts', 'spread_lint', 'spread_pdf_text', 'spread_list_brands', 'spread_get_brand']);
+const READ_ONLY_TOOLS = new Set(['spread_view_photos', 'spread_review_covers', 'spread_design_notes', 'spread_send_check', 'spread_history', 'spread_compare_overlay', 'spread_preview_email', 'spread_list_styles', 'spread_list_links', 'spread_list_projects', 'spread_list_library', 'spread_guide', 'spread_get_state', 'spread_list_boards', 'spread_list_photos', 'spread_get_feedback', 'spread_taste', 'spread_performance', 'spread_render_overview', 'spread_render_slides', 'spread_list_email_templates', 'spread_email_html', 'spread_list_fonts', 'spread_lint', 'spread_pdf_text', 'spread_list_brands', 'spread_get_brand']);
 const DESTRUCTIVE_TOOLS = new Set(['spread_delete_board', 'spread_delete_nodes', 'spread_new_project', 'spread_open_project']);
 function tool(name, config, cb) {
   const readOnly = READ_ONLY_TOOLS.has(name);
@@ -505,7 +507,7 @@ tool(
   'spread_list_photos',
   {
     title: 'List photos in the tray',
-    description: `Pages the project's shared photo tray, in tray order: { photoCount (whole tray), unusedPhotoCount (on no row), total (matching), offset, limit, photos: [{ id, name, width, height (px), used, rows?: [{ letter, boardId }] (the rows it's placed on, up to 12; moreRows counts the rest) }], next?: { offset, limit } }. query matches the file name (case-insensitive); unused: true lists photos on no row (false: only placed ones); boardId lists the photos placed on that row (it does not switch rows). limit defaults to 50 (max 500). spread_get_state photos already lists the photos on the active row. Read-only.`,
+    description: `Pages the project's shared photo tray, in tray order: { photoCount (whole tray), unusedPhotoCount (on no row), total (matching), offset, limit, photos: [{ id, name, width, height (px), used, rows?: [{ letter, boardId }] (the rows it's placed on, up to 12; moreRows counts the rest) }], next?: { offset, limit } }. query matches the file name (case-insensitive); unused: true lists photos on no row (false: only placed ones); boardId lists the photos placed on that row (it does not switch rows). limit defaults to 50 (max 500). spread_get_state photos already lists the photos on the active row. Names and sizes only: spread_view_photos shows the pictures. Read-only.`,
     inputSchema: {
       query: z.string().optional().describe('Case-insensitive text to find in the file name.'),
       boardId: z.string().optional().describe('Only photos placed on this row. Does not change the active row.'),
@@ -516,6 +518,114 @@ tool(
     annotations: { readOnlyHint: true },
   },
   passthrough('list_photos'),
+);
+
+tool(
+  'spread_view_photos',
+  {
+    title: 'Look at the photos',
+    description: `LOOK at the photo tray before designing with it: numbered contact sheets (up to 25 photos each) you can see, then a line per photo: number, name, pixel size, shape; whether it fills one slide and a two-slide spread sharp at the active row's size ("too small" goes soft: never the cover); crop (the center, cx/cy, that keeps its subject when it fills a slide); room (the thirds of that crop with room for type, quietest first, which text color reads there, and whether it needs a soft shade under it; none = busy everywhere, so it needs a scrim, a panel, or another photo); and the rows it's on. The number works as a photo reference anywhere: photo: '#14'.
+Call it at the start of every post, and again after importing. Then decide from what you SEE: the strongest photo (usually the exterior, the view or the best room) for the cover, which rooms must be shown, which photos repeat each other. File names say nothing.
+query, unused, boardId and photos (ids, names or '#n') narrow it; it pages like spread_list_photos (limit default 50, max 100). Read-only.`,
+    inputSchema: {
+      photos: z.array(z.string()).optional().describe("Only these: ids, file names or '#n'."),
+      query: z.string().optional().describe('Case-insensitive text to find in the file name.'),
+      boardId: z.string().optional().describe('Only photos placed on this row.'),
+      unused: z.boolean().optional().describe('true: only photos on no row.'),
+      offset: z.number().int().min(0).optional(),
+      limit: z.number().int().min(1).max(100).optional().describe('Photos to return (default 50).'),
+    },
+  },
+  handle(async (args) => {
+    const r = await rpc('view_photos', args, 180_000);
+    const line = (p) =>
+      `#${p.n} ${p.name} · ${p.width}×${p.height} ${p.shape} · fills a slide: ${p.fills.slide}, a two-slide spread: ${p.fills.spread}${p.crop ? ` · crop cx ${p.crop.cx} cy ${p.crop.cy}` : ''}${p.room ? ` · room for type: ${p.room.join(', ') || 'none, it is busy'}` : ''}${p.rows ? ` · on row ${p.rows.join(', ')}` : ''} · id ${p.id}`;
+    const content = [{ type: 'text', text: r.total ? `${r.photos.length} of ${r.total} photos${r.total !== r.photoCount ? ` (${r.photoCount} in the tray)` : ''}, judged for a ${r.slide} slide.${r.next ? ` More: offset ${r.next.offset}.` : ''}` : `No photos match (${r.photoCount} in the tray).` }];
+    for (const s of r.sheets) content.push({ type: 'image', data: s.base64, mimeType: s.mime });
+    if (r.photos.length) content.push({ type: 'text', text: r.photos.map(line).join('\n') });
+    return { content };
+  }),
+);
+
+/** Cover options as Claude reads them: the line-up, then each option's pictures and problems. */
+const coverContent = (r, intro) => {
+  const content = [{ type: 'text', text: intro }];
+  if (r.lineup) content.push({ type: 'text', text: 'All the covers next to each other:' }, { type: 'image', data: r.lineup.base64, mimeType: r.lineup.mime });
+  if (r.tooAlike?.length) content.push({ type: 'text', text: `TOO ALIKE:\n${r.tooAlike.map((x) => `- ${x}`).join('\n')}` });
+  for (const o of r.options) {
+    const c = o.cover;
+    const facts = [c.lead ? `headline "${c.lead.text}" ${c.lead.px}px ${c.lead.font}, ${c.at}` : 'no headline', `${c.words} words`, c.smallest ? `smallest text ${c.smallest}px` : null, `photo on ${c.photoCover}% of the cover${c.photo ? ` (${c.photo})` : ''}`].filter(Boolean).join(' · ');
+    content.push({ type: 'text', text: `Row ${o.letter} — ${o.name} — ${o.boardId}\n${facts}\n${o.problems.length ? `FIX:\n${o.problems.map((x) => `- ${x}`).join('\n')}` : 'No problems found.'}\nBelow, at phone size: the cover, the closing slide, and the cover as a profile-grid tile.` });
+    content.push({ type: 'image', data: o.image.base64, mimeType: o.image.mime });
+  }
+  return content;
+};
+
+tool(
+  'spread_make_covers',
+  {
+    title: 'Offer covers and closing slides (cover round)',
+    description: `The cover round, BEFORE a carousel is built (or when its cover is sent back): makes 3–4 different covers, each with its closing slide, as short rows of their own, and returns them at phone size and as profile-grid tiles, all covers side by side, with what's wrong with each. The user picks one; spread_use_cover then puts it into the post. The cover decides whether anyone sees the rest, so this is where the thinking goes.
+Each option: name (the idea in 2–4 words), note (why someone would stop, and the tradeoff), nodes (NODE SPECs as in spread_add_nodes, on a two-slide strip: slide 0 is the cover, slide 1 the closing slide, so x from slideWidth or place: { slide: 1 }). Pictures: { type: 'image', photo: '#14', x: 0, y: 0, w: 1080, h: 1350, free: 'bleed' }; without a crop they are centered on their subject. Type in placed stacks with roles and keys (headline, cta…), as always.
+Options must be different IDEAS, not one layout restyled: vary at least two of photo, hook (the words), where the type sits, typeface, scale. TOO ALIKE lists pairs that aren't. boardId = the carousel these are for (rows land below it and take its size, tags and background); leave it out for a post that doesn't exist yet.
+Then: look at every picture as a stranger scrolling past, fix each FIX line and anything you'd call generic with spread_update_nodes { boardId }, and look again with spread_review_covers. Only then show the user, with a recommendation.
+${COLORS}`,
+    inputSchema: {
+      boardId: z.string().optional().describe('The carousel these covers are for, when it already exists.'),
+      options: z
+        .array(
+          z.object({
+            name: z.string().describe('The idea in 2–4 words, e.g. "Dusk facade, masthead".'),
+            note: z.string().describe('Why someone stops for it + the tradeoff.'),
+            nodes: z.array(nodeSpec).describe('Layers on the two-slide strip (cover at slide 0, closing slide at slide 1).'),
+            background: z.string().optional().describe('Slide color behind the layers.'),
+            closerBackground: z.string().optional().describe("The closing slide's own color."),
+            closer: z.boolean().optional().describe('false: a cover only, no closing slide.'),
+          }),
+        )
+        .min(1)
+        .max(6),
+      slideWidth: z.number().int().optional().describe("Default: the carousel's (1080)."),
+      slideHeight: z.number().int().optional().describe("Default: the carousel's (1350)."),
+      tags: z.array(z.string()).optional(),
+      spacing: z.enum(['scale', 'free']).optional(),
+    },
+  },
+  handle(async (args) => {
+    const r = await rpc('make_covers', args, 300_000);
+    return { content: coverContent(r, `Made ${r.boardIds.length} cover option(s): ${r.options.map((o) => `row ${o.letter}`).join(', ')}.${r.notes ? `\nNotes:\n${r.notes.map((n) => `- ${n}`).join('\n')}` : ''}${r.starterRemoved ? `\n${r.starterRemoved}` : ''}`) };
+  }),
+);
+
+tool(
+  'spread_review_covers',
+  {
+    title: 'Look at the covers again',
+    description: `Covers and closing slides the way followers meet them: phone size, profile-grid tile, all covers side by side, with what's wrong with each (headline too small for the grid, small print, empty strips, photos side by side, text lost on a photo, options that are too alike). Default: every open cover option; pass boardIds for others, including finished posts, to compare a new cover with the ones the user approved. Read-only.`,
+    inputSchema: { boardIds: z.array(z.string()).max(8).optional() },
+  },
+  handle(async (args) => {
+    const r = await rpc('review_covers', args, 300_000);
+    return { content: coverContent(r, `${r.options.length} cover(s).`) };
+  }),
+);
+
+tool(
+  'spread_use_cover',
+  {
+    title: 'Use the picked cover',
+    description: `Puts the cover option the user picked (fromBoardId) to work, in one undo step. With toBoardId: replaces that carousel's cover and closing slide (parts: ['cover'] or ['closer'] for one of them); its photo slides are untouched, and it refuses if the user edited the slide being replaced, unless they agreed (replaceEdited: true), or if a layer there runs onto the next slide. Without toBoardId: starts the post, a new row with this cover first, its closing slide last and empty slides between (slides = how many in all, default 8; empty lists the ones to fill). To mix, e.g. "B's cover with C's closer": use B, then C with parts: ['closer'] into the same row. The option rows stay. Only the user picks: wait for their word or a picked status (spread_get_feedback).`,
+    inputSchema: {
+      fromBoardId: z.string().describe('The picked option.'),
+      toBoardId: z.string().optional().describe('The carousel to put it into. Leave out to start the post from it.'),
+      parts: z.array(z.enum(['cover', 'closer'])).optional().describe('Default: both.'),
+      slides: z.number().int().min(2).max(20).optional().describe('Without toBoardId: slides in the new post (default 8).'),
+      name: z.string().optional().describe('Without toBoardId: the new row name.'),
+      note: z.string().optional(),
+      replaceEdited: z.boolean().optional(),
+    },
+  },
+  passthrough('use_cover'),
 );
 
 tool(
@@ -774,7 +884,7 @@ tool(
   'spread_import_photos',
   {
     title: 'Import photos / folders',
-    description: `Imports image files and/or whole folders (recursive), and/or images from web links (urls), into the Spread photo tray, plus font files (.ttf/.otf/.woff/.woff2), which become usable fontFamily values. Use absolute paths — e.g. the folder of listing photos another skill produced. Returns { assetIds (in natural filename order), fonts (family names), skipped (unsupported files) }. iPhone HEIC photos are converted to JPEG automatically. The tray is shared by every board, so import once and reuse the same assetIds on all variations. Importing does NOT place photos on slides — follow with spread_arrange or spread_add_nodes (type:'image', assetId).`,
+    description: `Imports image files and/or whole folders (recursive), and/or images from web links (urls), into the Spread photo tray, plus font files (.ttf/.otf/.woff/.woff2), which become usable fontFamily values. Use absolute paths — e.g. the folder of listing photos another skill produced. Returns { assetIds (in natural filename order), fonts (family names), skipped (unsupported files) }. iPhone HEIC photos are converted to JPEG automatically. The tray is shared by every board, so import once and reuse the same assetIds on all variations. Importing does NOT place photos on slides or show them to you: LOOK at them with spread_view_photos, then follow with spread_arrange or spread_add_nodes (type:'image', assetId).`,
     inputSchema: {
       paths: z.array(z.string()).optional().describe('Absolute file or folder paths.'),
       urls: z.array(z.string()).optional().describe("Image links (https) to download into the tray, e.g. a venue's press photo. Each photo in the answer carries its url, so you can credit or check it. Only use pictures the user has the right to post."),
@@ -1255,6 +1365,7 @@ tool(
       'Starts a blank project in a new tab (one carousel board of 3 portrait slides, empty tray) and switches to it: later calls act on it until you open another. Other open projects stay as they are. That blank first row is a placeholder: the first spread_create_board, spread_create_email or spread_create_from_template in the project removes it while it is still empty (the answer says so in starterRemoved, with the rows re-lettered). Returns { project: { id, name, path }, activeBoardId, boards, brand }.',
     inputSchema: {
       name: z.string().optional().describe('The project\'s own name, for the whole series rather than its first row, e.g. "Daily social posts" or "SF e-blasts" (rows get their own names from spread_create_board)'),
+      kind: z.enum(['carousel', 'email', 'document']).optional().describe("What the project is for (default carousel). It starts with the brand the user set for new projects of that kind, if any; the answer's brand says which."),
       discard: z.boolean().optional().describe('Discard unsaved changes in the open project'),
     },
     annotations: { destructiveHint: true },
@@ -1398,6 +1509,7 @@ tool(
       guidelines: z.string().optional().describe("The brand's full guidelines as Markdown (up to 200,000 characters), stored in the brand so they travel with it. Write them from the source: what the brand is, logo use, color and type usage, layout, photography, voice, do's and don'ts. \"\" removes them."),
       guidelinesFile: z.string().optional().describe('Absolute path to a .md or .txt file to store as the guidelines (instead of guidelines). For a PDF, read it with spread_pdf_text and pass the text as guidelines.'),
       source: z.string().optional().describe('Where it came from (file path or link)'),
+      newProjects: z.array(z.enum(['carousel', 'email', 'document'])).optional().describe('Kinds of new project that start with this brand ([] = none). One brand per kind. Existing projects never change. Only when the user asks.'),
       use: z.boolean().optional().describe('Also switch the open project to this brand'),
     },
   },

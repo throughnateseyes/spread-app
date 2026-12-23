@@ -5,7 +5,7 @@ import { exportBrandFile, pickAndImportBrand } from '../brandfile';
 import { native } from '../platform';
 import { useStore } from '../store';
 import { uid } from '../tree';
-import type { Brand, BrandRule } from '../types';
+import type { BoardKind, Brand, BrandRule } from '../types';
 import { Button, IconButton, Modal, Segmented } from '../ui/controls';
 import { ICON_DENSE, IconCheckCircle, IconClose, IconCopy, IconPlus, IconUpload } from '../ui/icons';
 import './io.css';
@@ -16,6 +16,12 @@ import './io.css';
 // system, DESIGN.md or brand CSS, then refined here; learned rules come from your verdicts.
 
 const IMPORT_PROMPT = 'Import my brand into Spread from <a Claude design system, DESIGN.md, brand CSS or style guide>. Name it <brand name>.';
+
+const STARTS: { kind: BoardKind; label: string }[] = [
+  { kind: 'carousel', label: 'Social posts' },
+  { kind: 'email', label: 'Emails' },
+  { kind: 'document', label: 'Pages' },
+];
 
 const list = (v: number[] | undefined) => (v ?? []).join(', ');
 const parseList = (t: string) =>
@@ -270,6 +276,18 @@ function Editor({ draft, setDraft, inUse, saved, onUse }: { draft: Brand; setDra
         )}
       </div>
       <textarea className="brands-text" rows={2} placeholder="Who the brand is and how it should feel" value={draft.description ?? ''} onChange={(e) => up({ description: e.target.value || undefined })} />
+      <div className="brands-starts" role="group" aria-label="New projects that start with this brand">
+        <span className="hint">New projects start with it:</span>
+        {STARTS.map(({ kind, label }) => {
+          const on = !!draft.newProjects?.includes(kind);
+          return (
+            <label key={kind}>
+              <input type="checkbox" checked={on} onChange={() => up({ newProjects: on ? draft.newProjects!.filter((k) => k !== kind) : [...(draft.newProjects ?? []), kind] })} />
+              {label}
+            </label>
+          );
+        })}
+      </div>
       {draft.source && <div className="hint">Imported from {draft.source}</div>}
 
       <div className="io-label">Colors</div>

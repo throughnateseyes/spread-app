@@ -103,6 +103,8 @@
 .brands-new { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; }
 .brands-edit { min-width: 0; max-height: 62vh; overflow-y: auto; padding-right: 4px; }
 .brands-form { display: flex; flex-direction: column; gap: 12px; }
+.brands-starts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.brands-starts label { display: inline-flex; align-items: center; gap: 4px; }
 .brands-head { display: flex; align-items: center; gap: 8px; }
 .brands-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 700; background: transparent; border: 1px solid transparent; border-radius: var(--radius); padding: 2px 8px; margin-left: -8px; }
 .brands-title:hover { background: var(--hover); }

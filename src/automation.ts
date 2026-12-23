@@ -37,6 +37,8 @@ import { addFormatRows, subjectsFor } from './formatRows';
 import { cleanNumbers, FIELDS, keepRate, numbersLine, parseInsights, performanceReport } from './performance';
 import { compareOverlay, overlayFromBoard, overlayFromLibrary, overlayFromPath, overlaySummary, patchOverlay, removeOverlay } from './overlay';
 import { photoCell } from './importer';
+import { contactSheet, fillsSlide, readPhoto, SHEET_PHOTOS } from './photosheet';
+import { coverFacts, coverProblems, isCoverOption, postFromCover, swapCover, tooAlike, type CoverFacts } from './covers';
 import { fieldNamed, photoFields, repeatHost, setRows, startRepeat, stopRepeat } from './repeat';
 import { STYLE_PROPS, addSpace, addTextStyle, applyStyle, freeName, linkMatches, linkSpace, spaceNamed, styleDiffs, styleUses, styleValues, textStyleNamed, unstyledGroups } from './tokens';
 import { activeBrand, brandById, normalizeBrand, saveBrand, setProjectBrand, slugify, useBrands, type LibraryBrand } from './brand';
@@ -215,6 +217,13 @@ function resolveAssetId(v: unknown): string | null {
   if (typeof v !== 'string' || !v) return null;
   const d = useStore.getState().doc;
   if (d.assets[v]) return v;
+  // "#14": its number on the photo sheets (spread_view_photos).
+  const num = /^#(\d+)$/.exec(v.trim());
+  if (num) {
+    const id = trayPhotos(d)[Number(num[1]) - 1];
+    if (id) return id;
+    throw new Error(`There is no photo ${v}: the tray has ${trayPhotos(d).length}. Numbers are the ones on the spread_view_photos sheets.`);
+  }
   const byName = Object.values(d.assets).find((a) => a.name === v || a.name.replace(/\.[^.]+$/, '') === v);
   if (byName) return byName.id;
   throw new Error(`Unknown photo "${v}" — use an id or file name from spread_list_photos (or get_state.photos for the ones on this row)`);
@@ -978,23 +987,31 @@ function listBoards(p: Params) {
 }
 
 /** list_photos: a page of the tray, with which rows use each photo. */
-function listPhotos(p: Params) {
+/** The tray photos a call asks for: { query, unused, boardId, ids, offset, limit }. */
+function photoHits(p: Params, limit0: number, max: number) {
   const proj = useStore.getState().project;
   const d = useStore.getState().doc;
   const use = photoUse();
   const q = typeof p.query === 'string' && p.query.trim() ? p.query.trim().toLowerCase() : null;
   const row = p.boardId ? proj.boards.findIndex((b) => b.id === requireBoard(p.boardId)) : -1;
   const offset = Math.max(0, Math.floor(Number(p.offset ?? 0)) || 0);
-  const limit = Math.max(1, Math.min(500, Math.floor(Number(p.limit ?? 50)) || 50));
+  const limit = Math.max(1, Math.min(max, Math.floor(Number(p.limit ?? limit0)) || limit0));
   const tray = trayPhotos(d);
+  const only = Array.isArray(p.photos) && p.photos.length ? new Set((p.photos as unknown[]).map((v) => resolveAssetId(String(v)))) : null;
   const hits = tray.filter((id) => {
     const rows = use.get(id);
+    if (only && !only.has(id)) return false;
     if (p.unused === true && rows) return false;
     if (p.unused === false && !rows) return false;
     if (row >= 0 && !rows?.includes(row)) return false;
     if (q && !d.assets[id].name.toLowerCase().includes(q)) return false;
     return true;
   });
+  return { proj, d, use, tray, hits, offset, limit };
+}
+
+function listPhotos(p: Params) {
+  const { proj, d, use, tray, hits, offset, limit } = photoHits(p, 50, 500);
   const page = hits.slice(offset, offset + limit);
   return {
     photoCount: tray.length,
@@ -1011,14 +1028,119 @@ function listPhotos(p: Params) {
   };
 }
 
+/**
+ * The tray as pictures: numbered contact sheets, and for each photo whether it can fill a slide of
+ * the active row's size and where on it there is room for type.
+ */
+async function viewPhotos(p: Params) {
+  const { proj, d, use, tray, hits, offset, limit } = photoHits(p, SHEET_PHOTOS * 2, SHEET_PHOTOS * 4);
+  const page = hits.slice(offset, offset + limit);
+  const nOf = new Map(tray.map((id, i) => [id, i + 1]));
+  const social = d.kind !== 'email';
+  const W = social ? d.slideWidth : 1080;
+  const H = social ? d.slideHeight : 1350;
+  const sheets = [];
+  for (let i = 0; i < page.length; i += SHEET_PHOTOS) sheets.push(await contactSheet(page.slice(i, i + SHEET_PHOTOS).map((id) => ({ id, n: nOf.get(id)! }))));
+  const photos = await Promise.all(
+    page.map(async (id) => {
+      const a = d.assets[id];
+      const rows = use.get(id) ?? [];
+      const fit = fillsSlide(a, W, H);
+      const read = await readPhoto(id, W / H).catch(() => null);
+      return { n: nOf.get(id)!, id, name: a.name, width: a.width, height: a.height, shape: a.width > a.height * 1.1 ? 'landscape' : a.height > a.width * 1.1 ? 'portrait' : 'square', fills: { slide: fit.one, spread: fit.two }, ...(read ? { crop: read.crop, room: read.room.map((r) => `${r.band} (${r.text} text${r.shade ? ', with a soft shade' : ''})`) } : {}), ...(rows.length ? { rows: rows.slice(0, 8).map(rowLetter) } : {}) };
+    }),
+  );
+  return { photoCount: tray.length, total: hits.length, offset, limit, slide: `${W}x${H}`, sheets, photos, rowCount: proj.boards.length, ...(offset + page.length < hits.length ? { next: { offset: offset + page.length, limit } } : {}) };
+}
+
+// ---------- covers ----------
+
+const loadBitmap = async (b64: string) => createImageBitmap(await (await fetch(`data:image/jpeg;base64,${b64}`)).blob());
+
+/** Pictures side by side on a neutral ground, tops aligned, with a letter over each when given. */
+async function sideBySide(items: { base64: string; width?: number; label?: string }[]): Promise<{ mime: string; base64: string }> {
+  const bmps = await Promise.all(items.map((i) => loadBitmap(i.base64)));
+  const size = bmps.map((b, i) => ({ w: items[i].width ?? b.width, h: ((items[i].width ?? b.width) * b.height) / b.width }));
+  const PAD = 20;
+  const head = items.some((i) => i.label) ? 30 : 0;
+  const c = document.createElement('canvas');
+  c.width = Math.round(size.reduce((s, z) => s + z.w + PAD, PAD));
+  c.height = Math.round(Math.max(...size.map((z) => z.h)) + PAD * 2 + head);
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#e8e8e8';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.imageSmoothingQuality = 'high';
+  let x = PAD;
+  bmps.forEach((b, i) => {
+    if (items[i].label) {
+      ctx.fillStyle = '#222222';
+      ctx.font = '600 18px Helvetica, Arial, sans-serif';
+      ctx.fillText(items[i].label!, x, PAD + 14);
+    }
+    ctx.drawImage(b, x, PAD + head, size[i].w, size[i].h);
+    x += size[i].w + PAD;
+    b.close();
+  });
+  return { mime: 'image/jpeg', base64: c.toDataURL('image/jpeg', 0.88).split(',')[1] };
+}
+
+/**
+ * Cover options as the user's followers meet them: each cover and closing slide at phone size with
+ * the cover's profile-grid tile, all covers next to each other, and what's wrong with each. Leaves
+ * the active row as it was.
+ */
+async function reviewCovers(ids: string[]) {
+  const prev = useStore.getState().project.activeBoardId;
+  const covers: { letter: string; base64: string }[] = [];
+  const options = [];
+  const facts: { name: string; facts: CoverFacts }[] = [];
+  try {
+    for (const id of ids) {
+      useStore.getState().setActiveBoard(id);
+      const proj = useStore.getState().project;
+      const i = proj.boards.findIndex((b) => b.id === id);
+      const b = proj.boards[i];
+      const letter = rowLetter(i);
+      const last = b.slides.length - 1;
+      const phone = await renderSlidesBase64(last > 0 ? [0, last] : [0], 0.4, id, 'phone');
+      const [tile] = await renderSlidesBase64([0], 0.4, id, 'grid');
+      const f = coverFacts(b, currentLayout());
+      const checked = (await handlers.lint({}, null)) as { issues: LintIssue[] };
+      // On a whole post, only the cover's and the closing slide's own problems.
+      const issues = checked.issues.filter((x) => x.page === null || x.page === 0 || x.page === last);
+      covers.push({ letter, base64: phone[0].base64 });
+      facts.push({ name: b.name, facts: f });
+      const { photo, ...rest } = f;
+      options.push({
+        boardId: id,
+        letter,
+        name: b.name,
+        cover: { ...rest, photo: photo ? (b.assets[photo]?.name ?? photo) : null },
+        problems: [...coverProblems(f, b.slideWidth), ...issues.map((x) => `${x.page === null ? '' : x.page === 0 ? 'cover, ' : 'closing slide, '}${x.rule}: ${x.message}`)],
+        image: await sideBySide([...phone.map((x) => ({ base64: x.base64 })), { base64: tile.base64 }]),
+      });
+    }
+  } finally {
+    if (useStore.getState().project.boards.some((b) => b.id === prev)) useStore.getState().setActiveBoard(prev);
+  }
+  return {
+    options,
+    tooAlike: tooAlike(facts),
+    ...(covers.length > 1 ? { lineup: await sideBySide(covers.map((c) => ({ base64: c.base64, width: 240, label: c.letter }))) } : {}),
+  };
+}
+
+/** Every cover option still open: not rejected, not built out. */
+const openCovers = () => useStore.getState().project.boards.filter((b) => isCoverOption(b) && b.status !== 'rejected').map((b) => b.id);
+
 /** Methods that act on the project as a whole rather than one board. */
-const PROJECT_METHODS = new Set(['make_formats', 'record_performance', 'performance', 'taste', 'rename_project', 'get_history', 'list_styles', 'list_projects', 'list_library', 'create_from_template', 'save_template', 'save_reference', 'batch', 'list_brands', 'get_brand', 'save_brand', 'export_brand', 'import_brand', 'use_brand', 'make_variants', 'list_email_templates', 'create_email', 'get_feedback', 'list_boards', 'list_photos', 'asset_stats', 'create_board', 'duplicate_board', 'delete_board', 'update_board', 'render_overview', 'new_project', 'open_project', 'save_project', 'undo', 'redo', 'list_fonts', 'import_photos']);
+const PROJECT_METHODS = new Set(['view_photos', 'make_covers', 'review_covers', 'use_cover', 'make_formats', 'record_performance', 'performance', 'taste', 'rename_project', 'get_history', 'list_styles', 'list_projects', 'list_library', 'create_from_template', 'save_template', 'save_reference', 'batch', 'list_brands', 'get_brand', 'save_brand', 'export_brand', 'import_brand', 'use_brand', 'make_variants', 'list_email_templates', 'create_email', 'get_feedback', 'list_boards', 'list_photos', 'asset_stats', 'create_board', 'duplicate_board', 'delete_board', 'update_board', 'render_overview', 'new_project', 'open_project', 'save_project', 'undo', 'redo', 'list_fonts', 'import_photos']);
 
 /** Methods whose purpose is to bring a board into focus. */
 const ACTIVATES = new Set(['create_email', 'activate_board', 'create_board', 'duplicate_board', 'select', 'export_slides']);
 
 /** Methods that only look: they leave the active board and selection exactly as the user had them. */
-const READ_ONLY = new Set(['performance', 'taste', 'send_check', 'get_history', 'compare_overlay', 'preview_email', 'list_styles', 'list_links', 'list_projects', 'list_library', 'list_brands', 'get_brand', 'lint', 'email_html', 'list_email_templates', 'get_feedback', 'get_state', 'list_boards', 'list_photos', 'render_slides', 'render_overview', 'list_fonts', 'unused_photos', 'asset_stats']);
+const READ_ONLY = new Set(['view_photos', 'review_covers', 'performance', 'taste', 'send_check', 'get_history', 'compare_overlay', 'preview_email', 'list_styles', 'list_links', 'list_projects', 'list_library', 'list_brands', 'get_brand', 'lint', 'email_html', 'list_email_templates', 'get_feedback', 'get_state', 'list_boards', 'list_photos', 'render_slides', 'render_overview', 'list_fonts', 'unused_photos', 'asset_stats']);
 
 function requireBoard(id: unknown): string {
   const p = useStore.getState().project;
@@ -1223,7 +1345,7 @@ function listLibrary(p: Params) {
 }
 
 /** Methods that make a real row: the first one in a new project takes its blank starter row out. */
-const MAKES_ROW = new Set(['create_board', 'create_email', 'create_from_template']);
+const MAKES_ROW = new Set(['make_covers', 'create_board', 'create_email', 'create_from_template']);
 
 /** The project Claude is now in, after opening or starting one. */
 function openedProject() {
@@ -1264,6 +1386,8 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
   list_boards: (p) => listBoards(p),
 
   list_photos: (p) => listPhotos(p),
+
+  view_photos: (p) => viewPhotos(p),
 
   /**
    * Read-only debug: decoding state of the open project's photos (how many have a decoded preview,
@@ -2080,7 +2204,108 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
       const { profile, metrics, gaps } = compareToTaste(board, board.id === s.doc.id ? currentLayout() : undefined, tasteProject(), 6);
       return { kind, boardId: board.id, profile, draft: metrics, gaps: gaps.map((g) => g.message), rows: tasteEntries().length };
     }
-    return { kind, profile: tasteProfile(kind, p.size), rows: tasteEntries().length };
+    // Covers the user picked or rejected in a cover round are their own profile.
+    const covers = kind === 'carousel' ? tasteProfile(kind, p.size, undefined, true) : null;
+    return { kind, profile: tasteProfile(kind, p.size), ...(covers && covers.liked + covers.rejected ? { covers } : {}), rows: tasteEntries().length };
+  },
+
+  // ---------- covers ----------
+
+  /**
+   * The cover round: each option becomes a short row of its own (cover, then closing slide), all in
+   * one undo step, and comes back as pictures at phone and profile-grid size with what's wrong.
+   */
+  async make_covers(p) {
+    const s = useStore.getState();
+    const list: Params[] = Array.isArray(p.options) ? p.options : [];
+    if (list.length < 1 || list.length > 6) throw new Error('Pass options: [{ name, note, nodes }] (1–6; 3 or 4 different ones is a good round).');
+    const forRow = p.boardId ? s.project.boards.find((b) => b.id === requireBoard(p.boardId))! : null;
+    if (forRow && forRow.kind !== 'carousel') throw new Error(`"${forRow.name}" isn't a carousel.`);
+    const src = forRow ?? (s.doc.kind === 'carousel' ? s.doc : null);
+    const W = Math.round(p.slideWidth ?? src?.slideWidth ?? 1080);
+    const H = Math.round(p.slideHeight ?? src?.slideHeight ?? 1350);
+    const tags = cleanTags(tagsParam(p.tags) ?? forRow?.tags ?? []);
+    const notes: string[] = [];
+    const rows: Doc[] = [];
+    for (const [i, o] of list.entries()) {
+      const nodes: Params[] = Array.isArray(o.nodes) ? o.nodes : [];
+      if (!nodes.length) throw new Error(`Option ${i + 1} has no nodes.`);
+      const b = makeDoc();
+      b.name = typeof o.name === 'string' && o.name ? o.name : `Cover ${i + 1}`;
+      if (typeof o.note === 'string') b.note = o.note;
+      b.slideWidth = W;
+      b.slideHeight = H;
+      b.coverOption = forRow ? { for: forRow.id } : {};
+      if (forRow?.spaceUnit) b.spaceUnit = forRow.spaceUnit;
+      if (tags.length) b.tags = tags;
+      b.background = o.background ?? forRow?.background ?? b.background;
+      const closer = o.closer !== false;
+      b.slides = [{ id: uid(), background: null }, ...(closer ? [{ id: uid(), background: typeof o.closerBackground === 'string' ? o.closerBackground : null }] : [])];
+      const build: Build = { board: b, snap: !spacingFree(p), protect: new Set(), snapped: [], nested: [], notes: [], top: true };
+      const made = nodes.map((sp) => fromSpec(sp, build));
+      // A photo given no crop of its own is centered on its subject, not on its middle.
+      for (const [k, n] of made.entries()) {
+        if (n.type !== 'image' || !n.assetId || nodes[k].crop) continue;
+        const read = await readPhoto(n.assetId, n.w / n.h).catch(() => null);
+        if (read) n.crop = { ...n.crop, ...read.crop };
+      }
+      b.nodes = spacingFree(p) ? made : autoWrap(made, nodes, b).nodes;
+      if (closer && !b.nodes.some((n) => n.x + (n.type === 'frame' ? 1 : n.w / 2) >= W)) notes.push(`"${b.name}" has nothing on its closing slide (x from ${W}, or place: { slide: 1 }).`);
+      notes.push(...build.notes.map((x) => `${b.name}: ${x}`));
+      rows.push(b);
+    }
+    const keep = s.project.activeBoardId;
+    const after = forRow?.id;
+    useStore.getState().changeProject((pr) => {
+      const tray = pr.boards.find((b) => b.id === pr.activeBoardId) ?? pr.boards[0];
+      let at = after ? pr.boards.findIndex((b) => b.id === after) : pr.boards.length - 1;
+      for (const b of rows) {
+        b.assets = { ...tray.assets, ...b.assets };
+        b.assetOrder = [...new Set([...tray.assetOrder, ...b.assetOrder])];
+        pr.boards.splice(++at, 0, b);
+      }
+      pr.activeBoardId = forRow ? keep : rows[0].id;
+    });
+    fitVariations();
+    const review = await reviewCovers(rows.map((b) => b.id));
+    return { boardIds: rows.map((b) => b.id), ...review, ...(notes.length ? { notes } : {}), ...rowsField() };
+  },
+
+  /** Another look at cover options (default: every open one), or at any carousel's cover and closing slide. */
+  async review_covers(p) {
+    const ids = Array.isArray(p.boardIds) && p.boardIds.length ? (p.boardIds as unknown[]).map(requireBoard) : openCovers();
+    if (!ids.length) throw new Error('No open cover options in this project. Make some with spread_make_covers, or pass boardIds to look at the covers of finished posts.');
+    if (ids.length > 8) throw new Error('Up to 8 rows at a time: pass boardIds.');
+    const bad = ids.find((id) => useStore.getState().project.boards.find((b) => b.id === id)!.kind !== 'carousel');
+    if (bad) throw new Error(`Row ${bad} isn't a carousel.`);
+    return reviewCovers(ids);
+  },
+
+  /**
+   * Puts a picked option to work: into an existing post (toBoardId) in place of its cover and/or
+   * closing slide, or as the start of a new post with empty slides between the two. One undo step;
+   * the option row stays as it is.
+   */
+  use_cover(p) {
+    const s = useStore.getState();
+    const from = s.project.boards.find((b) => b.id === requireBoard(p.fromBoardId))!;
+    if (from.kind !== 'carousel') throw new Error(`"${from.name}" isn't a carousel.`);
+    const parts = (Array.isArray(p.parts) && p.parts.length ? p.parts : ['cover', 'closer']).filter((x: unknown) => x === 'cover' || x === 'closer') as ('cover' | 'closer')[];
+    if (!p.toBoardId) {
+      const slides = Math.max(from.slides.length, Math.min(20, Math.round(Number(p.slides ?? 8)) || 8));
+      const b = postFromCover(from, slides, typeof p.name === 'string' && p.name ? p.name : undefined);
+      if (typeof p.note === 'string') b.note = p.note;
+      s.addBoard(b, from.id);
+      fitVariations();
+      return { boardId: b.id, slides: b.slides.length, empty: b.slides.map((_, i) => i).slice(1, -1), ...rowsField() };
+    }
+    const toId = requireBoard(p.toBoardId);
+    if (toId === from.id) throw new Error('fromBoardId and toBoardId are the same row.');
+    const to = s.project.boards.find((b) => b.id === toId)!;
+    if (to.kind !== 'carousel') throw new Error(`"${to.name}" isn't a carousel.`);
+    if (to.finished) throw new Error(`"${to.name}" is finished and locked. Duplicate it with spread_duplicate_board and use the copy. ${REOPEN_ONLY_USER}`);
+    const done = swapCover(from.id, toId, parts, { edited: handEditedIds(toId), replaceEdited: p.replaceEdited === true });
+    return { boardId: toId, ...done, ...rowsField() };
   },
 
   /**
@@ -2265,7 +2490,7 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
 
   async new_project(p, caller) {
     if (isElectron) {
-      await newProjectForClaude(p.name ? String(p.name) : undefined, caller ?? null);
+      await newProjectForClaude(p.name ? String(p.name) : undefined, caller ?? null, p.kind === 'email' || p.kind === 'document' ? p.kind : 'carousel');
       return openedProject();
     }
     const s = useStore.getState();
@@ -2284,7 +2509,7 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
     const s = useStore.getState();
     return {
       projectBrandId: s.project.brandId ?? null,
-      brands: useBrands.getState().brands.map((b) => ({ id: b.id, name: b.name, description: b.description ?? null, colors: b.colors.length, fonts: b.fonts.map((f) => f.family), rules: b.rules.length, guidelines: !!b.guidelines, source: b.source ?? null })),
+      brands: useBrands.getState().brands.map((b) => ({ id: b.id, name: b.name, description: b.description ?? null, colors: b.colors.length, fonts: b.fonts.map((f) => f.family), rules: b.rules.length, guidelines: !!b.guidelines, source: b.source ?? null, ...(b.newProjects?.length ? { newProjects: b.newProjects } : {}) })),
     };
   },
 

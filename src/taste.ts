@@ -1,6 +1,7 @@
 import { absoluteBoxes } from './render';
 import { computeLayout, type LayoutMap } from './layout';
 import { accentHues, type LintIssue } from './lint';
+import { isCoverOption } from './covers';
 import { native } from './platform';
 import { walk } from './tree';
 import type { Box, Doc, SceneNode, TextNode } from './types';
@@ -173,6 +174,8 @@ export interface TasteEntry {
   reasons: string[];
   at: number;
   metrics: Fingerprint;
+  /** A cover option (a cover and closing slide on their own): compared with other covers, never with whole posts. */
+  cover?: true;
 }
 
 interface TasteFile {
@@ -280,6 +283,7 @@ export function recordRow(b: Doc, project: string, brandId: string | null, layou
     reasons,
     at: i >= 0 && file.entries[i].verdict === verdict ? file.entries[i].at : Date.now(),
     metrics: fingerprint(b, layout),
+    ...(isCoverOption(b) ? { cover: true as const } : {}),
   };
   if (i >= 0) file.entries[i] = entry;
   else file.entries.push(entry);
@@ -288,12 +292,12 @@ export function recordRow(b: Doc, project: string, brandId: string | null, layou
   const side = verdict === 'rejected' ? 'rejected' : 'liked';
   const sameSide = (e: TasteEntry) => (e.verdict === 'rejected') === (verdict === 'rejected');
   for (const r of reasons) {
-    const n = file.entries.filter((e) => e.kind === b.kind && sameSide(e) && e.reasons.includes(r)).length;
-    const key = `${side}|${b.kind}|${r}|3`;
+    const n = file.entries.filter((e) => e.kind === b.kind && !!e.cover === !!entry.cover && sameSide(e) && e.reasons.includes(r)).length;
+    const key = `${side}|${b.kind}${entry.cover ? ' cover' : ''}|${r}|3`;
     if (n >= 3 && !file.announced?.includes(key)) {
       file.announced = [...(file.announced ?? []), key];
       save();
-      return `${n} ${plural(b.kind)} ${side} for “${r}”. Spread now holds new drafts to what you like (Your taste, in the app menu).`;
+      return `${n} ${entry.cover ? 'covers' : plural(b.kind)} ${side} for “${r}”. Spread now holds new drafts to what you like (Your taste, in the app menu).`;
     }
   }
   return null;
@@ -338,10 +342,10 @@ const valuesOf = (entries: TasteEntry[], m: Metric) => entries.map((e) => e.metr
 
 /**
  * The profile for one kind of work (and shape, when there are enough rows of it), from every project.
- * `exclude` leaves out a row (the draft being judged).
+ * `exclude` leaves out a row (the draft being judged). `covers` reads cover options instead of whole posts.
  */
-export function tasteProfile(kind: Doc['kind'], size?: string, exclude?: { project: string; boardId: string }): TasteProfile {
-  let pool = file.entries.filter((e) => e.kind === kind && !(exclude && e.project === exclude.project && e.boardId === exclude.boardId));
+export function tasteProfile(kind: Doc['kind'], size?: string, exclude?: { project: string; boardId: string }, covers = false): TasteProfile {
+  let pool = file.entries.filter((e) => e.kind === kind && !!e.cover === covers && !(exclude && e.project === exclude.project && e.boardId === exclude.boardId));
   let narrowed: string | null = null;
   if (size) {
     const same = pool.filter((e) => e.size === size);
@@ -386,7 +390,7 @@ export function tasteProfile(kind: Doc['kind'], size?: string, exclude?: { proje
     if (differs.length) reasons.push({ reason, verdict, rows: rows.length, differs: differs.slice(0, 3) });
   }
   reasons.sort((a, b) => b.rows - a.rows);
-  const word = plural(kind);
+  const word = covers ? 'covers' : plural(kind);
   const summary: string[] = [];
   if (liked.length >= MIN_LIKED) {
     const pick = (m: Metric) => ranges.find((r) => r.metric === m);
@@ -403,7 +407,7 @@ export function tasteProfile(kind: Doc['kind'], size?: string, exclude?: { proje
 
 /** Every kind of work the log has rows for. */
 export function tasteKinds(): Doc['kind'][] {
-  return [...new Set(file.entries.map((e) => e.kind))];
+  return [...new Set(file.entries.filter((e) => !e.cover).map((e) => e.kind))];
 }
 
 // ---------- judging a draft ----------
@@ -417,7 +421,7 @@ export interface TasteGap {
 
 /** Where a draft falls outside what this user liked, furthest first. At most `max`. */
 export function compareToTaste(doc: Doc, layout: LayoutMap | undefined, project: string, max = 3): { profile: TasteProfile; metrics: Fingerprint; gaps: TasteGap[] } {
-  const profile = tasteProfile(doc.kind, `${doc.slideWidth}x${doc.slideHeight}`, { project, boardId: doc.id });
+  const profile = tasteProfile(doc.kind, `${doc.slideWidth}x${doc.slideHeight}`, { project, boardId: doc.id }, isCoverOption(doc));
   const metrics = fingerprint(doc, layout);
   const gaps: TasteGap[] = [];
   if (profile.liked < MIN_LIKED) return { profile, metrics, gaps };
@@ -435,7 +439,7 @@ export function compareToTaste(doc: Doc, layout: LayoutMap | undefined, project:
     gaps.push({
       metric: r.metric,
       distance: Math.abs(over) / width,
-      message: `${dir[0].toUpperCase()}${dir.slice(1)} than you like: ${say(r.metric, v)}; your liked ${plural(profile.kind)} sit at ${def.fmt(r.low) === def.fmt(r.high) ? def.fmt(r.low) : `${def.fmt(r.low)}–${def.fmt(r.high)}`} (${r.n} rows).${hint ? ` Rows you rejected as “${hint.reason}” looked like this.` : ''}`,
+      message: `${dir[0].toUpperCase()}${dir.slice(1)} than you like: ${say(r.metric, v)}; your liked ${isCoverOption(doc) ? 'covers' : plural(profile.kind)} sit at ${def.fmt(r.low) === def.fmt(r.high) ? def.fmt(r.low) : `${def.fmt(r.low)}–${def.fmt(r.high)}`} (${r.n} rows).${hint ? ` Rows you rejected as “${hint.reason}” looked like this.` : ''}`,
     });
   }
   gaps.sort((a, b) => b.distance - a.distance);

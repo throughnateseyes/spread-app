@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { extFor, getAsset, removeAsset } from './assets';
 import { clipAssetIds } from './clipboard';
 import { renderSlidesBase64 } from './exporter';
-import { brandById, setProjectBrand } from './brand';
+import { brandById, defaultBrandFor, ensureBrandFonts, loadBrands, setProjectBrand, useBrands } from './brand';
 import { createFromTemplate, useLibrary } from './library';
 import { createEmailBoard } from './email/boards';
 import { homeDir, native, writeToPath, type ProjectIndex, type ProjectRecord } from './platform';
@@ -417,13 +417,14 @@ interface Starter {
   slides: number;
   size: string;
   background: Doc['background'];
+  kind: BoardKind;
 }
 const starters = new Map<string, Starter>();
 /** An email's height follows its content, so only its width counts. */
 const starterSize = (b: Doc) => (b.autoHeight ? `${b.slideWidth}` : `${b.slideWidth}×${b.slideHeight}`);
 
 function rememberStarter(path: string, b: Doc) {
-  starters.set(path, { boardId: b.id, name: b.name, slides: b.slides.length, size: starterSize(b), background: b.background });
+  starters.set(path, { boardId: b.id, name: b.name, slides: b.slides.length, size: starterSize(b), background: b.background, kind: b.kind });
 }
 
 /** Still exactly as it was made: no layers, no design edit, same name and size, no note or verdict. */
@@ -446,9 +447,13 @@ export function newProjectOfKind(kind: BoardKind, opts: { name?: string; dialog?
     if (useStore.getState().filePath) park();
     const board: Doc = opts.board ?? (kind === 'email' ? makeEmailBoard(name) : kind === 'document' ? makeDocumentBoard({ name }) : { ...makeDoc(), name });
     // The project's own name is the file's ("Untitled social post 2", not the board's).
-    const project = { ...makeProject(board), name: fileName(path) };
+    if (!useBrands.getState().loaded) await loadBrands();
+    const brand = defaultBrandFor(board.kind);
+    const project: Project = { ...makeProject(board), name: fileName(path), ...(brand ? { brandId: brand.id } : {}) };
     swapping = true;
     useStore.getState().replaceProject(project, path);
+    // Its fonts are in the project before anything is typed in them.
+    if (brand) await ensureBrandFonts(brand);
     useStore.setState({ dirty: true });
     swapping = false;
     await flushSave();
@@ -485,6 +490,18 @@ export function consumeStarter(): string | null {
   const after = useStore.getState();
   if (after.project === made) return null;
   if (after.past[after.past.length - 1] === made) useStore.setState({ past: after.past.slice(0, -1) });
+  // An email made in a project that started for posts takes the emails' brand, if the brand it has
+  // is only there because new posts start with it.
+  const now = after.doc.kind;
+  if (now !== st.kind && after.project.brandId && after.project.brandId === defaultBrandFor(st.kind)?.id) {
+    const brand = defaultBrandFor(now);
+    const past = useStore.getState().past;
+    useStore.getState().changeProject((p) => {
+      p.brandId = brand?.id ?? null;
+    });
+    useStore.setState({ past });
+    if (brand) void ensureBrandFonts(brand);
+  }
   return blank.name;
 }
 
@@ -1008,8 +1025,8 @@ export async function openProjectForClaude(ref: string, caller: string | null) {
 }
 
 /** A new project in its own tab, made the one Claude works in. */
-export async function newProjectForClaude(name: string | undefined, caller: string | null) {
-  await newProjectOfKind('carousel', { name, dialog: false });
+export async function newProjectForClaude(name: string | undefined, caller: string | null, kind: BoardKind = 'carousel') {
+  await newProjectOfKind(kind, { name, dialog: false });
   const now = currentProjectForClaude();
   if (now) steerClaude(caller, now.path);
   return now;

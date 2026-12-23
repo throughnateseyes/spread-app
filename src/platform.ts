@@ -69,6 +69,8 @@ export interface ChatState {
   queued: { id: string; text: string; noteId?: string; images?: ChatThumb[] }[];
   status: 'idle' | 'working';
   hasSession: boolean;
+  /** The model Claude Code last answered with ("claude-opus-5-6"). */
+  model?: string | null;
   /** Where each canvas comment sent in this chat has got to, by comment id. */
   notes?: Record<string, CommentStatus>;
 }
@@ -223,7 +225,7 @@ export interface SpreadNative {
   chatOpen(key: string): Promise<ChatState>;
   /** text is what the transcript shows; content is what Claude gets (with the <spread-context> block). */
   /** noteId: the message is a canvas comment, and its pin follows it through the chat. */
-  chatSend(opts: { key: string; cwd?: string; text: string; content: string; label?: string; noteId?: string; images?: ChatImagePayload[] }): Promise<void>;
+  chatSend(opts: { key: string; cwd?: string; text: string; content: string; label?: string; noteId?: string; images?: ChatImagePayload[]; /** Which model to use; null is Claude Code's own setting. */ model?: string | null }): Promise<void>;
   chatRetry(key: string): Promise<void>;
   chatStop(key: string): Promise<void>;
   chatReset(key: string): Promise<void>;

@@ -55,7 +55,7 @@ export async function brandFileBytes(id: string): Promise<{ bytes: Uint8Array; b
       }
     }
   }
-  const { designDoc: _doc, ...out } = brand;
+  const { designDoc: _doc, newProjects: _starts, ...out } = brand;
   files['brand.json'] = [strToU8(JSON.stringify({ ...out, exportedAt: Date.now() }, null, 2)), { level: 6 }];
   return { bytes: zipSync(files), brand: out as Brand, fonts, missingFonts };
 }
@@ -99,12 +99,12 @@ export async function importBrandBytes(data: Uint8Array): Promise<BrandImport> {
   }
   if (!raw || typeof raw.name !== 'string' || !raw.name.trim()) throw new Error('The brand file has no brand name.');
   if (!useBrands.getState().loaded) await loadBrands();
-  const incoming = normalizeBrand({ ...raw, name: raw.name, designDoc: undefined } as Partial<Brand> & { name: string });
+  const incoming = normalizeBrand({ ...raw, name: raw.name, designDoc: undefined, newProjects: undefined } as Partial<Brand> & { name: string });
   const prev = brandById(incoming.id);
   // Rules the user taught Spread on this computer survive an update of the same brand.
   const known = new Set(incoming.rules.map((r) => r.text.toLowerCase()));
   const kept = (prev?.rules ?? []).filter((r) => r.source === 'learned' && !known.has(r.text.toLowerCase()));
-  const brand: Brand = { ...incoming, rules: [...incoming.rules, ...kept] };
+  const brand: Brand = { ...incoming, rules: [...incoming.rules, ...kept], ...(prev?.newProjects ? { newProjects: prev.newProjects } : {}) };
 
   let fonts = 0;
   for (const [name, bytes] of Object.entries(entries)) {

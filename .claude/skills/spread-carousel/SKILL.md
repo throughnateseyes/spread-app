@@ -40,7 +40,7 @@ Before placing anything, have these. Ask only for what's missing, in one message
 - **Slide count**: default 7–9 for a listing.
 - **Brand**: the project's brand kit, if it has one (see "Brand" below). With no brand, **derive a palette from the photos**: render them, pick one paper tone, one ink tone and one accent from the materials actually in the shots (brick, wood, facade, sky). Note it in the board note.
 - **References**: if the user attached or named references, borrow one named move from them per direction; otherwise skip.
-- **Photos**: import, then look at them (`spread_render_slides` of a board that already shows them, or the tray list in `spread_list_photos`; never arrange the user's row just to preview photos). Rank them: the one image that sells it, the details worth a punch-in, the weak ones to leave out. Using fewer, better photos is a design decision.
+- **Photos: look at every one before you plan.** Import, then `spread_view_photos`: numbered sheets of the whole tray, with each photo's size, whether it fills a slide sharp (or a two-slide spread), and which parts are quiet enough for type. Never place a photo you haven't seen, and never judge one by its file name. Then sort them: the one that sells it (often the exterior, the view or the best room), the ones that must appear (for a home, the kitchen always does), the ones that repeat each other (keep one, and never two of the same room back to back), and the weak or too-small ones to leave out. Using fewer, better photos is a design decision. The numbers work as references: `photo: '#14'`.
 
 ## Brand: the project's design system
 
@@ -115,15 +115,17 @@ A carousel is a **sequence of moves**. Compose with these. Pictures are placed w
 | **Breather** | Paper or ink background. One line, one number, or a folio. At least 70% empty. | Rhythm after loud slides |
 | **Fact sheet** | Typographic table: a stack of `h` rows at `item`, each row label and value with `justify: 'between'`, 2px rules (thin `rect`s) between them. No icons, no pills. | Beds, baths, sq ft, terms |
 | **Panorama run** | One image across 2–3 slides (`w = k*W`, `free: 'seam'`), or `spread_arrange { mode:'panorama', slides }` for a photo-led stretch. | Views, long rooms, outdoor space |
-| **Grid beat** | 2–4 photos tiled on one slide with one gutter from the scale (16 or 24). | Several small details at once |
+| **Stacked pair** | Two landscape photos on one slide, one above the other, each the full slide width, meeting in the middle or with one gutter from the scale. Not side by side: two halves next to each other are thin strips on a phone, and most rooms lose their sides. Four small ones in a 2×2 only for details that read small. | Two rooms that belong together, or landscape photos that would lose too much as a full slide |
+| **Closing photo** | A second strong photo, full bleed, with the ask in its quiet part: one line that gives a reason, then what to do ("Link in bio for details"). The same typefaces and anchor as the cover, so the post ends where it began. | The close for photo-led posts |
 | **Finale** | A color field (ink or the accent). A placed stack: price as the hero (160–260px) with terms (30–36px) `related` to it, one rule, then the CTA (28–32px) a `group` below. | The close |
 
 **Sequencing rules**
 
-- Open loud: Type cover or Hero bleed. Slide 1 has to stop the thumb on its own.
+- Open loud: the cover the user picked in the cover round (§5). Slide 1 has to stop the thumb on its own.
 - Change density as you go: loud, wide, close, quiet, wide, resolve. Never more than two of the same move in a row, except a panorama run.
 - At least one quiet slide (Breather, Punch-in or Fact sheet) in anything over 6 slides.
-- End on a Finale unless the brief says otherwise.
+- End on a Closing photo or a Finale: one ask, matched to the cover.
+- On a photo-led post, let the photos be photos: type on the cover, a facts slide and the closing slide, no captions on the rooms between unless the user wants them. Photos fill the slide to its edges; none stops partway across a slide.
 - `spread_arrange` is for photo-led runs and quick posts. Don't arrange a board built from moves: it refills every slide with photos and buries the type slides.
 
 **Type system**: one display face and one text face, at most. Make the pairing do something: extreme scale contrast, italic against upright, condensed against wide. Prefer the user's brand fonts. The bundled faces (Instrument Serif, Fraunces, Playfair, DM Serif, Bebas, Inter, DM Sans, Space Grotesk, Archivo) are fine, but are the faces generated designs reach for, so don't use one by reflex. Pick a size scale before building, for example 24 / 34 / 72 / 260, and stick to it.
@@ -153,22 +155,49 @@ Answer each in one sentence while looking at the render. A board must pass five 
 5. **Gestalt:** Do slides group into beats that read as a sequence, through one margin, repeated anchors, a consistent palette and a bridge across at least one seam? And on each slide, does the spacing alone show which lines belong together and what stands apart?
 6. **One surprise:** What would make someone stop or swipe back? If nothing, add one (an unexpected crop, a type cover, a color finale, a headline on the seam).
 
-**Never ship the template look**: a dark fade, a white serif headline bottom-left and a tracked caps eyebrow on the cover; every slide photo-only at the same density; three text blocks of equal weight; centered everything; tracked caps labels on every slide; text shadows as the legibility fix; web UI on a poster (pills, icons, emoji, buttons).
+**Never ship the template look**: a dark fade, a white serif headline bottom-left and a tracked caps eyebrow on the cover; every slide photo-only at the same density; three text blocks of equal weight; centered everything; tracked caps labels on every slide; text shadows as the legibility fix; web UI on a poster (pills, icons, buttons). Emoji only when the user or their brand uses them.
 
 ## 5. Modes
+
+### The cover round (every carousel, first)
+
+The cover decides whether anyone sees the rest, and the closing slide decides whether they act. They are also what gets sent back most, usually as "generic", "boring" or "hard to read". So they are designed first, as real options, before any other slide exists. Skip the round only when the user hands you the cover or says "just make it"; then still sketch three for yourself and build the best.
+
+1. **Look.** `spread_view_photos`. Then `spread_review_covers { boardIds }` on two or three finished posts of the same kind (`spread_list_boards { finished: true, kind: 'carousel' }`): those covers are what this user approves. Read `spread_taste`: `covers` is how they judged earlier rounds. Read the brand's rules and guidelines; a rule there beats anything in this guide.
+2. **Find the hooks.** Write six cover lines and keep the best three. A hook is about the reader or the place, specific enough that it could only be this post: a neighborhood people want, the thing in the photo, a number that surprises. "Now leasing" and "Your new home awaits" fit every listing, so they stop nobody. Two to six words. Facts come from the brief, never invented.
+3. **Pick a shape for each**, three or four, no two alike:
+
+| Shape | Build it | Best when |
+|---|---|---|
+| **Masthead** | The name (neighborhood, building, issue) set across the top at nearly the full width, 180px or more, one small line at the foot. The photo fills the slide and its subject stands below the name. | The photo has quiet sky or wall on top |
+| **Low title** | The hook in two or three tight lines, 110–170px, in the photo's quiet lower part; one line of facts `related` to it. | The subject sits high |
+| **The number** | One figure (price, square feet, minutes to somewhere) at 220px or more with a few words that make it matter. | The number is the news |
+| **Close-up** | A tight crop of one detail, big and a little strange, with a short line that needs the swipe to be answered. | A detail is better than the wide shot |
+| **Panel** | Photo to three edges, a flat panel in a brand color for the rest (at least a quarter of the slide), type set large in it. | Every photo is busy, so type has nowhere quiet |
+| **Type only** | Paper or ink, the hook at 200px or more, nothing else. | The words are stronger than any photo you have |
+
+4. **Match the closing slide** to its cover: same faces, same anchor, a different strong photo (or the panel color), one reason and one ask.
+5. **Set type for the photo, not on top of it.** Put it in a band the photo sheet calls quiet, in the color that reads there. Busy everywhere: choose another photo or the Panel before reaching for a scrim. Large type at tight line height (0.9–1.0), slightly negative letter spacing, one weight contrast; the second line at most a third of the headline's size. No outlines, boxes, badges, floating rules or labels that say nothing.
+6. **Make them**: `spread_make_covers { boardId?, options }`. It returns every cover next to each other, then each at phone size with its profile-grid tile, a FIX list, and any options that are too alike.
+7. **Critique as a stranger scrolling past** (the critic pass below, on the covers). For each: do I stop? Do I know what it is? Could any other account have posted it? Fix with `spread_update_nodes`, rebuild the ones that fail, and look again with `spread_review_covers`. Two rounds at most.
+8. **Show and wait.** A line per option (letter, idea, why someone stops), your pick, and offer to mix one's cover with another's closing slide. Build nothing else until they choose.
+9. **Use it.** `spread_use_cover { fromBoardId, slides, name }` starts the post: their cover, empty slides, their closing slide. Or `{ fromBoardId, toBoardId }` puts it into a post that exists.
+
+"The cover is boring" or "try other covers" on a finished-looking post is this round again with `boardId`: the photo slides stay as they are.
 
 ### A. Quick post (one board)
 
 "Make today's carousel", one clear brief.
 
-1. Brief and photos (§1). Pick a sequence of moves (§2): write it down as `1 Type cover · 2 Bridge · 3 Hero · 4 Punch-in · 5–6 Panorama · 7 Finale`.
-2. `spread_create_board { name, note, slideCount, background }` (or reuse an empty active board), `spread_set_document { boardId, slideBackgrounds }` for color slides, then **one** `spread_add_nodes { boardId, nodes }` with every keyed layer: photos marked `free`, type in placed stacks.
-3. `spread_lint { boardId }` and `spread_render_slides { boardId, scale: 0.5 }`, then the same with `view: 'squint'` and `view: 'phone'` (one `spread_batch`). Fix the Floor, and close lint's `taste` gaps (or name why one stays). Score the Bar honestly: in the squint the lead must win; at phone size every word you need must read. Iterate with `spread_update_nodes` until it passes; two or three passes is normal.
-4. Point the user at anything they should eyeball by hand (`spread_select`), say what to look at, then export when they're happy (§7).
+1. Brief and photos (§1), then the cover round above.
+2. `spread_use_cover` with the picked option. Plan the slides between as a sequence of moves (§2), written down as `1 Cover · 2–3 Panorama · 4 Hero · 5 Stacked pair · 6 Hero · 7 Fact sheet · 8 Closing photo`, with every photo named by its number and used once.
+3. Fill the empty slides with **one** `spread_add_nodes { boardId, nodes }`: every layer keyed, photos marked `free`, type in placed stacks. Leave the cover and closing slide alone.
+4. `spread_lint { boardId }` and `spread_render_slides { boardId, scale: 0.5 }`, then the same with `view: 'squint'` and `view: 'phone'` (one `spread_batch`). Fix the Floor, and close lint's `taste` gaps (or name why one stays). Score the Bar honestly: in the squint the lead must win; at phone size every word you need must read. Iterate with `spread_update_nodes` until it passes; two or three passes is normal.
+5. Point the user at anything they should eyeball by hand (`spread_select`), say what to look at, then export when they're happy (§7).
 
 ### B. Directions (ideation)
 
-"Give me some directions", "show me options", "explore". The default is **3 directions**. The user can ask for more, but more is rarely better.
+"Give me some directions", "show me options", "explore". The default is **3 directions**. The user can ask for more, but more is rarely better. When what they want to choose is the look of one post, the cover round is the quicker way to ask; build whole directions when the sequence itself is in question.
 
 1. **Plan before building.** Before building, write each direction's **idea as one sentence** (what it bets on and why it suits this audience), and start the board note with it. The critic judges the board against that sentence, and a board that doesn't deliver its idea fails, however clean it is. Then write each direction as: idea (≤ 5 words), move sequence, type system, palette, and which reference it borrows from. The three must differ in **structure**: a different cover move and a different sequence. A different font or color alone isn't a direction. Typical spread: one type-led, one photo-led, one that does something unexpected with the seams. Directions converge in the back half unless you stop them, so no two directions may share their lead photo, their first multi-slide photo, or their finale treatment (for example: color-field price, a photo with the price set in it, a fact sheet that closes on the CTA).
 2. **Build each direction as its own board.** `spread_create_board` (with a name and a note), `spread_set_document` for color slides, and one `spread_add_nodes` per board. Use `spread_make_variants` only for variations within a direction, never to fake structural difference.
@@ -180,11 +209,13 @@ Answer each in one sentence while looking at the render. A board must pass five 
 
 ### The critic pass
 
-The builder grading its own work is how generic designs get approved. Get a second opinion with a different brief. Run it for 3 or more directions, one round.
+The builder grading its own work is how generic designs get approved. Get a second opinion with a different brief. Run it on every cover round, and for 3 or more directions, one round each.
 
 - **If you can start a subagent** (Claude Code's Agent/Task tool), start one with this prompt, filling in the brackets:
 
   > You are a creative director who has seen ten thousand real-estate and lifestyle carousels and is tired of generic ones. Be blunt. Brief: [facts, goal, brand]. For each board id in [ids], call `spread_render_overview { boardIds: [id], maxSide: 2000 }`, `spread_render_slides { boardId: id, scale: 0.4 }`, the same with `view: 'squint'` and with `view: 'phone'`, and `view: 'grid'` for the cover, and read the board's note from `spread_get_state { boardId: id, detail: 'summary' }`. Score each board against this Bar, one sentence per question: [paste §4 questions and the "never ship" list]. Also say: does the note match what the render shows? Are the boards structurally different from each other, or the same layout restyled? Return per board: pass/fail per question, the single biggest problem, and one concrete fix. When the problem is spacing or grouping, give the fix as stacks, roles and gaps ("put kicker and headline in their own stack at related; raise the gap to the CTA to section"), not coordinates; otherwise give sizes, crops or the move to swap. Don't edit anything.
+
+  For a cover round, give it the same opening and brief, then: "Call `spread_review_covers { boardIds: [ids] }`. You are scrolling fast. For each option: would you stop, and at what exactly? What is it about, from the picture alone? Which words are hard to read at phone size? Could any other account have posted it? Name the single biggest problem and one concrete fix (photo, words, position, size). Then rank them, and say which two are closest to each other. Don't edit anything."
 
 - **Otherwise** (for example in Claude Desktop), do it yourself as a separate, explicit step: re-render, read only the brief and the Bar, and write the critique before looking at your own notes. Assume each board is weaker than you think.
 

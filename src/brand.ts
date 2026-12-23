@@ -4,7 +4,7 @@ import { BUNDLED_FONTS, SYSTEM_FONTS, uploadedFonts } from './fonts';
 import { native } from './platform';
 import { useStore } from './store';
 import { uid } from './tree';
-import type { AssetMeta, Brand, BrandColor, BrandFont, BrandRule } from './types';
+import type { AssetMeta, BoardKind, Brand, BrandColor, BrandFont, BrandRule } from './types';
 
 // Brand kits in the renderer: the library (loaded from ~/.spread/brands through the desktop app) and
 // the project's choice of brand. A project uses one brand or none; switching never touches the
@@ -72,6 +72,9 @@ function cleanGuidelines(v: unknown): string | undefined {
 
 const nums = (v: unknown) => (Array.isArray(v) ? [...new Set(v.map(Number).filter((n) => n > 0 && Number.isFinite(n)))].sort((a, b) => a - b) : undefined);
 
+const KINDS: BoardKind[] = ['carousel', 'email', 'document'];
+const cleanKinds = (v: unknown): BoardKind[] => (Array.isArray(v) ? KINDS.filter((k) => v.includes(k)) : []);
+
 /** Builds a valid brand from loose input (Claude's import, the editor, a project file). */
 export function normalizeBrand(input: Partial<Brand> & { name: string }, prev?: Brand | null): Brand {
   const colors: BrandColor[] = (input.colors ?? prev?.colors ?? [])
@@ -85,6 +88,7 @@ export function normalizeBrand(input: Partial<Brand> & { name: string }, prev?: 
     .map((r) => ({ id: r.id || uid(), kind: r.kind === 'dont' ? 'dont' : 'do', text: String(r.text).trim(), source: r.source === 'learned' ? 'learned' : 'brand', addedAt: r.addedAt || Date.now() }));
   const ts = input.typeScale ?? prev?.typeScale;
   const sp = input.spacing ?? prev?.spacing;
+  const starts = cleanKinds(input.newProjects ?? prev?.newProjects);
   return {
     version: 1,
     id: prev?.id ?? input.id ?? slugify(input.name),
@@ -99,6 +103,7 @@ export function normalizeBrand(input: Partial<Brand> & { name: string }, prev?: 
     ...(cleanGuidelines(input.guidelines !== undefined ? input.guidelines : prev?.guidelines) ? { guidelines: cleanGuidelines(input.guidelines !== undefined ? input.guidelines : prev?.guidelines) } : {}),
     ...(input.designDoc ?? prev?.designDoc ? { designDoc: input.designDoc ?? prev?.designDoc } : {}),
     ...(input.source ?? prev?.source ? { source: input.source ?? prev?.source } : {}),
+    ...(starts.length ? { newProjects: starts } : {}),
     updatedAt: Date.now(),
   };
 }
@@ -108,8 +113,17 @@ export async function saveBrand(brand: Brand, fontFiles?: { path: string; family
   const saved = await native.brandSave({ brand, fontFiles });
   useBrands.setState((s) => ({ brands: [...s.brands.filter((b) => b.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)) }));
   if (useStore.getState().project.brandId === saved.id) await ensureBrandFonts(saved);
+  // One brand per kind of new project: the one saved last wins.
+  for (const other of useBrands.getState().brands) {
+    if (other.id === saved.id || !other.newProjects?.some((k) => saved.newProjects?.includes(k))) continue;
+    const { dir: _dir, ...rest } = other;
+    await saveBrand({ ...rest, newProjects: other.newProjects.filter((k) => !saved.newProjects!.includes(k)) });
+  }
   return saved;
 }
+
+/** The brand new projects of a kind start with, or null. Projects that exist already never change. */
+export const defaultBrandFor = (kind: BoardKind) => useBrands.getState().brands.find((b) => b.newProjects?.includes(kind)) ?? null;
 
 export async function deleteBrand(id: string) {
   if (!native) return;
@@ -158,7 +172,8 @@ export async function ensureBrandFonts(b: LibraryBrand) {
 export async function installBrandFromProject(brand: Brand, fonts: { file: string; data: Uint8Array }[]) {
   if (!native || brandById(brand.id)) return;
   for (const f of fonts) await native.brandWriteFont({ id: brand.id, file: f.file, data: f.data });
-  await saveBrand(normalizeBrand(brand));
+  // Which brand new projects start with is this computer's own setting, never the file's.
+  await saveBrand(normalizeBrand({ ...brand, newProjects: undefined }));
   useStore.getState().toast(`Added the ${brand.name} brand from this project`, 'success');
 }
 

@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { contextChips, currentChatKey, sendChat, useChat } from '../chat';
+import { CHAT_MODELS, contextChips, currentChatKey, modelName, sendChat, setChatModel, useChat, useChatModel } from '../chat';
 import { native, type ChatItem, type ChatQuestion, type ChatThumb } from '../platform';
 import { isChatImage, prepareChatImage, type ChatImage } from '../chatImages';
 import { MOD, useStore } from '../store';
 import { useActiveBrand } from '../brand';
 import { Button, IconButton } from '../ui/controls';
 import { Menu, useMenuButton, type MenuItem } from '../ui/Menu';
-import { ICON_DENSE, IconArrowUp, IconAttach, IconCheck, IconClose, IconComment, IconFile, IconImage, IconMore, IconNewChat, IconSparkle, IconSpinner, IconStop, IconWarning } from '../ui/icons';
+import { ICON_DENSE, IconArrowUp, IconAttach, IconCheck, IconChevronDown, IconClose, IconComment, IconFile, IconImage, IconMore, IconNewChat, IconSparkle, IconSpinner, IconStop, IconWarning } from '../ui/icons';
 import './claude-panel.css';
 
 // The Claude side panel: a conversation with the user's own Claude Code, docked beside the canvas.
@@ -666,6 +666,7 @@ function Composer({
             }}
           />
           <span className="spacer" />
+          <ModelPicker />
           {working && (
             <button className="chat-send stop" aria-label="Stop" title="Stop" onClick={onStop}>
               <IconStop size={12} weight="fill" />
@@ -679,6 +680,29 @@ function Composer({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Which Claude answers. Applies from the next message; the conversation carries over. */
+function ModelPicker() {
+  const model = useChatModel((s) => s.model);
+  const used = useChat((s) => s.state?.model);
+  const { at, close, triggerProps } = useMenuButton();
+  const picked = CHAT_MODELS.find((m) => m.id === model) ?? CHAT_MODELS[0];
+  const last = modelName(used);
+  return (
+    <>
+      <button
+        className={`chat-model ${at ? 'open' : ''}`}
+        aria-label={`Model: ${picked.label}`}
+        title={`Which Claude answers${last ? ` (last answer: ${last})` : ''}`}
+        {...triggerProps}
+      >
+        {picked.id || !last ? picked.label : last}
+        <IconChevronDown size={10} />
+      </button>
+      {at && <Menu at={at} onClose={close} items={CHAT_MODELS.map((m) => ({ label: m.id ? m.label : 'Default (set in Claude Code)', checked: m.id === model, fn: () => setChatModel(m.id) }))} />}
+    </>
   );
 }
 

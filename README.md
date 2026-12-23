@@ -76,6 +76,7 @@ Click **Claude** in the top bar (or press **Ctrl+J**) to open a chat beside the 
 
 - **No permission clicks for design.** Spread's tools and reading files are pre-approved, so Claude can design, look and fix without stopping. Anything else (editing a file, running a command, the web) shows up in the chat as an **Allow / Allow for this chat / Deny** card.
 - **It knows what you're looking at.** Every message carries the active row, the selection, your picks and reasons, and the project's brand, so *"tighten this"* or *"push row C"* just works. The chips above the input show what will be sent.
+- **Pick the model.** The menu beside the send button chooses which Claude answers (Opus, Fable, Sonnet or Haiku). Default is whatever Claude Code itself is set to.
 - **Design docs.** Link a brand kit to its `DESIGN.md` (under **Brands**), or put a `DESIGN.md` next to the `.spread` file. Claude reads it before designing. Your `CLAUDE.md` applies too, because Claude Code runs in the project's folder.
 - **References.** Drop files or folders onto the panel (or use the paperclip) to hand them to Claude.
 - **One conversation per project.** It picks up where you left off when you reopen the file. **New chat** starts over.
@@ -98,7 +99,7 @@ How it works: Spread runs a small automation bridge on `127.0.0.1`. It is token-
 
 The design workflow travels with the connector: `spread_guide` (and the **Spread: Pages / Carousel / Email** prompts in Claude's prompt menu) serve the same guides as the skills in `.claude/skills/`, so Claude follows the same rules in a desktop chat as in Claude Code.
 
-- The skill in `.claude/skills/spread-carousel/` teaches Claude two modes: a **quick post** (one carousel: import, arrange, type, render-and-check, export) and **directions** (three structurally different directions, each composed from named slide moves such as type cover, seam bridge, punch-in and finale, with type in placed auto layout stacks and photos free, checked against a quality bar and a separate critic pass before you see them). `spread_make_variants` then pushes the one you pick.
+- The skill in `.claude/skills/spread-carousel/` starts every carousel with a **cover round**: Claude looks at all your photos, makes three or four different covers with their closing slides, checks them at phone and profile-grid size, and you pick one (or right-click a cover row and use it on the post it was made for). Then it has two modes: a **quick post** (one carousel: fill the slides between, render-and-check, export) and **directions** (three structurally different directions, each composed from named slide moves such as type cover, seam bridge, punch-in and finale, with type in placed auto layout stacks and photos free, checked against a quality bar and a separate critic pass before you see them). `spread_make_variants` then pushes the one you pick.
 - The skill in `.claude/skills/spread-document/` designs pages for any medium (resumes, flyers, posters, one-pagers, decks, banners): brief first, a type scale up front, nested auto layout stacks on the board's spacing scale, `spread_lint` until clean, a critic pass, then a PDF checked with `spread_pdf_text`. It includes a resume playbook.
 - The skill in `.claude/skills/spread-eblast/` builds e-blasts as email rows from your saved templates (or the built-in ones), sets the subject and preview text, checks the compiled HTML and exports `email.html` with the images uploaded to your WordPress media library.
 
@@ -114,7 +115,7 @@ See [`docs/claude-workflow.md`](docs/claude-workflow.md) for setup and example p
 
 ## Brands
 
-A **brand kit** is a design system Spread keeps on your computer (`~/.spread/brands/<id>/`): colors with roles, fonts (with their files), a type scale, a spacing unit, voice, do/don't rules, and the brand's full guidelines (Markdown, stored in the kit). Brands → **Export…** saves a kit as one `.spreadbrand` file; double-click it on another computer (or drop it on Home) to add it there. A kit also travels inside every project that uses it. Each project uses **one brand or none**, picked from the chip next to the project name. Your company's kit never leaks into a personal project, and you can switch any time (undoable, and the design itself is untouched).
+A **brand kit** is a design system Spread keeps on your computer (`~/.spread/brands/<id>/`): colors with roles, fonts (with their files), a type scale, a spacing unit, voice, do/don't rules, and the brand's full guidelines (Markdown, stored in the kit). Brands → **Export…** saves a kit as one `.spreadbrand` file; double-click it on another computer (or drop it on Home) to add it there. A kit also travels inside every project that uses it. Each project uses **one brand or none**, picked from the chip next to the project name. Your company's kit never leaks into a personal project, and you can switch any time (undoable, and the design itself is untouched). Under **Brands**, *New projects start with it* picks the kit that new social posts, emails or pages begin with (one kit each); projects you already have never change.
 
 With a brand on:
 

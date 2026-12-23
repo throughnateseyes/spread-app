@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isCoverOption } from './covers';
 import { activeBrand, useBrands } from './brand';
 import { getLayout } from './layout';
 import { findNode, walk } from './tree';
@@ -22,6 +23,40 @@ const ROWS_AROUND = 6;
 // is looking at (the active row, the selection, picks, the brand and its design doc).
 
 export const useChat = create<{ state: ChatState | null }>(() => ({ state: null }));
+
+// Which Claude the panel uses, for every chat. The names are Claude Code's own aliases, so each one
+// stays the newest of its kind; nothing picked means whatever Claude Code is set to.
+export const CHAT_MODELS: { id: string | null; label: string }[] = [
+  { id: null, label: 'Default' },
+  { id: 'opus', label: 'Opus' },
+  { id: 'fable', label: 'Fable' },
+  { id: 'sonnet', label: 'Sonnet' },
+  { id: 'haiku', label: 'Haiku' },
+];
+const MODEL_KEY = 'spread.chatModel';
+const readModel = () => {
+  try {
+    const v = localStorage.getItem(MODEL_KEY);
+    return CHAT_MODELS.some((m) => m.id === v) ? v : null;
+  } catch {
+    return null;
+  }
+};
+export const useChatModel = create<{ model: string | null }>(() => ({ model: readModel() }));
+export function setChatModel(model: string | null) {
+  useChatModel.setState({ model });
+  try {
+    if (model) localStorage.setItem(MODEL_KEY, model);
+    else localStorage.removeItem(MODEL_KEY);
+  } catch {
+    // Storage off: it lasts until the app closes.
+  }
+}
+/** "claude-opus-5-6" as people say it: "Opus 5.6". */
+export function modelName(id: string | null | undefined): string | null {
+  const m = /claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/i.exec(id ?? '');
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}` : null;
+}
 
 const UNSAVED = 'unsaved';
 
@@ -201,7 +236,9 @@ export async function buildContext(files: string[], note?: CanvasComment) {
       if (n.type === 'image' && n.assetId) placed.add(n.assetId);
     });
     const picked = s.traySelection.filter((id) => d.assets[id]).map((id) => `${d.assets[id].name} (${id})`);
-    lines.push(`Photo tray: ${photos.length} photos, ${photos.filter((id) => placed.has(id)).length} placed on this row${picked.length ? `. Selected: ${picked.slice(0, 12).join(', ')}${picked.length > 12 ? ` and ${picked.length - 12} more` : ''}` : ''}`);
+    lines.push(`Photo tray: ${photos.length} photos, ${photos.filter((id) => placed.has(id)).length} placed on this row${picked.length ? `. Selected: ${picked.slice(0, 12).join(', ')}${picked.length > 12 ? ` and ${picked.length - 12} more` : ''}` : ''}${photos.length ? '. You see names only: spread_view_photos shows the pictures' : ''}`);
+    const covers = p.boards.filter((b) => isCoverOption(b) && b.status !== 'rejected');
+    if (covers.length) lines.push(`Cover options waiting for a pick: ${covers.map((b) => `${rowLetter(p.boards.indexOf(b))} ${quote(b.name)} (id ${b.id}${b.status === 'picked' ? ', PICKED' : ''})`).join(', ')}. Put the picked one to use with spread_use_cover.`);
   }
 
   if (p.boards.length > 1 || p.boards[0]?.status || p.boards[0]?.finished) {
@@ -257,7 +294,7 @@ export async function sendChat(text: string, files: string[] = [], images: ChatI
   const content = `${await buildContext([...files, ...onDisk])}\n\n${text || (images.length ? '(See the attached picture.)' : '')}`;
   const payload = images.map(({ mediaType, data, thumb, name, width, height }) => ({ mediaType, data, thumb, name, width, height }));
   aimClaude();
-  await native.chatSend({ key: currentChatKey(), cwd: chatCwd(), text, content, label, images: payload });
+  await native.chatSend({ key: currentChatKey(), cwd: chatCwd(), text, content, label, images: payload, model: useChatModel.getState().model });
 }
 
 /** Sends a canvas comment, down the same path as the composer but with its pin's layer attached. */
@@ -272,7 +309,7 @@ export async function sendNote(id: string) {
   try {
     const content = `${await buildContext([], c)}\n\n${c.text}`;
     aimClaude();
-    await native.chatSend({ key: currentChatKey(), cwd: chatCwd(), text: c.text, content, label, noteId: id });
+    await native.chatSend({ key: currentChatKey(), cwd: chatCwd(), text: c.text, content, label, noteId: id, model: useChatModel.getState().model });
     sending.delete(id);
     syncPins();
   } catch {

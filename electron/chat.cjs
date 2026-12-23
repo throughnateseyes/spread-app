@@ -31,6 +31,7 @@ const HIDDEN_TOOLS = new Set(['ToolSearch', 'AskUserQuestion']);
 
 const SYSTEM = `You are Claude in the side panel of Spread, the user's design canvas, working as their senior graphic designer and marketing lead. The canvas is beside this chat and the user watches every change land.
 - Mid-run messages: the user can message you while you work. Treat each one as a correction to what you're doing now: fold it in and carry on, don't start over.
+- Photos and covers: look at the tray with spread_view_photos before you plan a post; never place a photo you haven't seen. For a carousel, offer 3 or 4 different covers with their closing slides first (spread_make_covers), fix what the review finds, recommend one, and wait for the pick before you build the rest. When the user says "just make it", choose the best one yourself and build on.
 - Pinned notes: a <spread-context> block with a "Pinned note" line is a note the user pinned on the canvas. That message is about the row and layer on that line (pass that boardId, address the layer by its key or id), even if the selection or active row says otherwise. Several can arrive at once: act on each one, then say in a line per note what you did.
 - Context: every user message starts with a <spread-context> block Spread rebuilds on each send (date, project, brand, design docs, rows with ids and status, the active row, the selection with sizes, the photo tray). "This" means the selection; with nothing selected, the active row. Rows are lettered A, B, C from the top and re-letter when rows are added: list rows again before naming letters in a reply.
 - Projects: your tools act on the project in the context. If the user means another one ("put it in my Halloween file"), spread_open_project {project: name or id} first; you stay there until you open another, and the context follows. To move or copy a row to another project, spread_move_board.
@@ -91,7 +92,7 @@ function chatFor(key) {
   return c;
 }
 
-const snapshot = (c) => ({ key: c.key, items: c.items, notes: c.notes, queued: c.queued.map(({ id, text, noteId, thumbs }) => ({ id, text, noteId, images: thumbs })), status: c.status, hasSession: !!c.sessionId });
+const snapshot = (c) => ({ key: c.key, items: c.items, notes: c.notes, queued: c.queued.map(({ id, text, noteId, thumbs }) => ({ id, text, noteId, images: thumbs })), status: c.status, hasSession: !!c.sessionId, model: c.modelUsed || null });
 
 // ---------- pictures in messages ----------
 
@@ -188,6 +189,9 @@ async function start(c) {
     '--disallowedTools', DISALLOWED.join(','),
     '--append-system-prompt', SYSTEM,
   ];
+  // The model picked under the message box; without one, whatever Claude Code itself is set to.
+  if (c.model) args.push('--model', c.model);
+  c.startedModel = c.model || null;
   if (c.sessionId) args.push('--resume', c.sessionId);
   const proc = spawn(bin, args, { cwd: fs.existsSync(c.cwd) ? c.cwd : HOME, env: await env(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   c.proc = proc;
@@ -246,6 +250,7 @@ function write(c, msg) {
 // ---------- reading Claude Code's stream ----------
 
 function onMessage(c, m) {
+  if (m.type === 'system' && m.subtype === 'init' && m.model) c.modelUsed = String(m.model);
   if (m.session_id && m.session_id !== c.sessionId && m.type === 'system' && m.subtype === 'init') {
     c.sessionId = m.session_id;
     const spread = (m.mcp_servers || []).find((s) => s.name === 'spread');
@@ -430,6 +435,10 @@ const SPREAD_LABELS = {
   get_state: 'Read the canvas',
   get_feedback: 'Read your picks',
   taste: 'Checked your taste',
+  view_photos: 'Looked at the photos',
+  make_covers: 'Made cover options',
+  review_covers: 'Checked the covers',
+  use_cover: 'Used a cover',
   make_formats: 'Made other formats',
   record_performance: 'Saved the post numbers',
   performance: 'Checked what performs',
@@ -540,9 +549,20 @@ function open(key) {
   return snapshot(chatFor(key));
 }
 
-async function sendMessage({ key, cwd, text, content, label, noteId, images }) {
+/** Model names the picker sends: a Claude Code alias, nothing that could read as another flag. */
+const cleanModel = (v) => (typeof v === 'string' && /^[a-z][a-z0-9.-]{1,60}$/i.test(v) ? v : null);
+
+async function sendMessage({ key, cwd, text, content, label, noteId, images, model }) {
   const thumbs = thumbsOf(images);
   const c = chatFor(key);
+  if (model !== undefined) c.model = cleanModel(model);
+  // Another model was picked: a waiting Claude Code is restarted with it and picks the conversation
+  // back up. One that's mid-turn finishes on the model it started with.
+  if (c.proc && c.status !== 'working' && (c.model || null) !== c.startedModel) {
+    const old = c.proc;
+    c.proc = null;
+    old.kill();
+  }
   if (cwd) {
     // Claude Code's working folder (and its CLAUDE.md) follows the project; restart if it moved.
     if (c.proc && c.cwd !== cwd) stop(key, true);

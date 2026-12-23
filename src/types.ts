@@ -308,6 +308,11 @@ export interface Doc {
   tags?: string[];
   /** The row this one was laid out from in another format (a Story or email header made from a carousel). */
   adaptedFrom?: string;
+  /**
+   * Made as a cover option (src/covers.ts): a cover and its closing slide on a short row, to pick
+   * from before the post is built. `for` is the row it was made for, when there is one.
+   */
+  coverOption?: { for?: string };
   /** How the post did on Instagram, pasted in by the user (src/performance.ts). */
   performance?: PostNumbers;
   /** The base unit of this board's spacing scale (src/scale.ts). Unset = decided by the board's size. */
@@ -499,6 +504,8 @@ export interface Brand {
   designDoc?: string;
   /** Where it was imported from (a file path or a Claude design system link). */
   source?: string;
+  /** New projects of these kinds start with this brand. One brand per kind; a setting of this computer, so exports leave it out. */
+  newProjects?: BoardKind[];
   updatedAt: number;
 }
 

@@ -17,6 +17,7 @@ import { REASON_SEP, splitReasons } from '../taste';
 import { addFormatRows, formatLabel } from '../formatRows';
 import { FORMAT_IDS, type FormatId } from '../formats';
 import { numbersLine } from '../performance';
+import { isCoverOption, swapCover } from '../covers';
 
 // HTML chrome around every board on the canvas: a quiet header row (row letter, name, note,
 // pick / reject, Finish or the finished chip, one actions menu) and, for carousels, slide numbers
@@ -37,6 +38,19 @@ async function makeFormats(id: string, formats: FormatId[]) {
     const made = await addFormatRows(id, formats, { activate: true });
     const notes = made.flatMap((m) => m.notes);
     s.toast(`${made.map((m) => formatLabel(m.format)).join(', ')} made below row ${rowLetter(i)}. A first layout: check it before posting.${notes.length ? ` ${notes[0]}` : ''}`, 'success');
+  } catch (e) {
+    s.toast((e as Error).message ?? String(e), 'error');
+  }
+}
+
+/** Puts a cover option's cover and closing slide into the post it was made for (one undo step). */
+function putCoverOn(id: string, toId: string) {
+  const s = useStore.getState();
+  const L = rowLetter(s.project.boards.findIndex((b) => b.id === toId));
+  try {
+    const done = swapCover(id, toId);
+    s.setActiveBoard(toId);
+    s.toast(`Row ${L} has this ${done.parts.length > 1 ? 'cover and closing slide' : 'cover'} now. ${MOD}+Z puts the old one back.`, 'success');
   } catch (e) {
     s.toast((e as Error).message ?? String(e), 'error');
   }
@@ -303,7 +317,7 @@ const BoardChrome = memo(function BoardChrome({
   const addSection = isEmail && !!emailRootOf(board) && (!multi || BOARD_GAP * z >= 96);
   const KindIcon = isEmail ? IconEmail : board.kind === 'document' ? IconPage : IconCarousel;
   const n = board.slides.length;
-  const meta = isEmail ? `Email · ${W} wide` : board.kind === 'document' ? `Pages · ${n}` : `Carousel · ${n} slide${n === 1 ? '' : 's'}`;
+  const meta = isEmail ? `Email · ${W} wide` : board.kind === 'document' ? `Pages · ${n}` : `${isCoverOption(board) ? 'Cover option' : 'Carousel'} · ${n} slide${n === 1 ? '' : 's'}`;
   const letter = rowLetter(index);
   const status = board.status ?? null;
   const finished = board.finished ?? null;
@@ -358,7 +372,10 @@ const BoardChrome = memo(function BoardChrome({
       ]
     : [];
 
+  // A cover option made for a post that is still here and open to edit goes into it from the menu.
+  const postIndex = board.coverOption?.for ? s().project.boards.findIndex((b) => b.id === board.coverOption!.for && !b.finished) : -1;
   const menuItems: MenuItem[] = [
+    ...(isCoverOption(board) && postIndex >= 0 ? [{ label: `Use this cover on row ${rowLetter(postIndex)}`, fn: () => putCoverOn(board.id, board.coverOption!.for!) }, null] : []),
     { label: 'Zoom to row', kbd: 'Shift+3', fn: zoomTo },
     ...(board.kind === 'carousel' ? [{ label: 'Preview', fn: () => (activate(), s().set({ modal: 'preview' })) }] : []),
     { label: 'Duplicate as variation', kbd: `${MOD}+Alt+D`, fn: () => s().duplicateBoard(board.id) },
