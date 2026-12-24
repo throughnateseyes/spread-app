@@ -9,7 +9,7 @@ import { collectEmailImages } from './email/html';
 import { BODY_ROLES, computeLayout, getLayout, inferStacks, planUnits, type StackBox, type StackPlan, type UnitItem, type UnitPlan } from './layout';
 import { isOnScale, isSpaceRole, resolveSpace, roleOf, roleValue, scaleSteps, snapToScale, spaceUnit, type SpaceRole } from './scale';
 import { createFromTemplate, finishBoard, libraryForClaude, saveReference, saveTemplate, useLibrary } from './library';
-import { useStore, currentLayout, boardFrames, asClaude, fitVariations, handEditedIds, type BoardEditLog } from './store';
+import { useStore, currentLayout, boardFrames, asClaude, fitVariations, handEditedIds, userDoneTyping, type BoardEditLog } from './store';
 import { collectLinks, nodeLink, setNodeLink, withTracking } from './links';
 import { cleanTag, cleanTags, cloneBoard, cloneWithNewIds, collectAssetIds, deepClone, findNode, findParent, locate, makeDoc, makeDocumentBoard, makeEmailBoard, makeFrame, makeImage, makeProject, makeShape, makeText, pathTo, uid, walk } from './tree';
 import { absoluteBoxes } from './render';
@@ -47,7 +47,7 @@ import { fieldNamed, photoFields, repeatHost, setRows, startRepeat, stopRepeat }
 import { STYLE_PROPS, addSpace, addTextStyle, applyStyle, freeName, linkMatches, linkSpace, spaceNamed, styleDiffs, styleUses, styleValues, textStyleNamed, unstyledGroups } from './tokens';
 import { activeBrand, brandById, normalizeBrand, saveBrand, setProjectBrand, slugify, useBrands, type LibraryBrand } from './brand';
 import { exportBrandFile, importBrandFile, isBrandFile } from './brandfile';
-import { clearAutosave, loadProjectBytes, safeFileName, serializeProject } from './project';
+import { clearAutosave, loadProjectBytes, safeFileName, saveProjectTo } from './project';
 import { consumeStarter, currentProjectForClaude, focusForClaude, newProjectForClaude, openProjectForClaude, projectsForClaude, renameProjectForClaude, resolveProject, sendBoard } from './workspace';
 import { BUNDLED_FONTS, SYSTEM_FONTS, uploadedFonts } from './fonts';
 import { fetchImage, homeDir, isElectron, listFiles, onAutomationRequest, picturesDir, readFile, respondAutomation, writeFiles, writeToPath } from './platform';
@@ -1122,42 +1122,35 @@ async function sideBySide(items: { base64: string; width?: number; label?: strin
 
 /**
  * Cover options as the user's followers meet them: each cover and closing slide at phone size with
- * the cover's profile-grid tile, all covers next to each other, and what's wrong with each. Leaves
- * the active row as it was.
+ * the cover's profile-grid tile, all covers next to each other, and what's wrong with each.
  */
 async function reviewCovers(ids: string[]) {
-  const prev = useStore.getState().project.activeBoardId;
   const covers: { letter: string; base64: string }[] = [];
   const options = [];
   const facts: { name: string; facts: CoverFacts }[] = [];
-  try {
-    for (const id of ids) {
-      useStore.getState().setActiveBoard(id);
-      const proj = useStore.getState().project;
-      const i = proj.boards.findIndex((b) => b.id === id);
-      const b = proj.boards[i];
-      const letter = rowLetter(i);
-      const last = b.slides.length - 1;
-      const phone = await renderSlidesBase64(last > 0 ? [0, last] : [0], 0.4, id, 'phone');
-      const [tile] = await renderSlidesBase64([0], 0.4, id, 'grid');
-      const f = coverFacts(b, currentLayout());
-      const checked = (await handlers.lint({}, null)) as { issues: LintIssue[] };
-      // On a whole post, only the cover's and the closing slide's own problems.
-      const issues = checked.issues.filter((x) => x.page === null || x.page === 0 || x.page === last);
-      covers.push({ letter, base64: phone[0].base64 });
-      facts.push({ name: b.name, facts: f });
-      const { photo, ...rest } = f;
-      options.push({
-        boardId: id,
-        letter,
-        name: b.name,
-        cover: { ...rest, photo: photo ? (b.assets[photo]?.name ?? photo) : null },
-        problems: [...coverProblems(f, b.slideWidth), ...issues.map((x) => `${x.page === null ? '' : x.page === 0 ? 'cover, ' : 'closing slide, '}${x.rule}: ${x.message}`)],
-        image: await sideBySide([...phone.map((x) => ({ base64: x.base64 })), { base64: tile.base64 }]),
-      });
-    }
-  } finally {
-    if (useStore.getState().project.boards.some((b) => b.id === prev)) useStore.getState().setActiveBoard(prev);
+  for (const id of ids) {
+    const proj = useStore.getState().project;
+    const i = proj.boards.findIndex((b) => b.id === id);
+    const b = proj.boards[i];
+    const letter = rowLetter(i);
+    const last = b.slides.length - 1;
+    const phone = await renderSlidesBase64(last > 0 ? [0, last] : [0], 0.4, id, 'phone');
+    const [tile] = await renderSlidesBase64([0], 0.4, id, 'grid');
+    const f = coverFacts(b, layoutOf(b));
+    const checked = (await handlers.lint({ boardId: id }, null)) as { issues: LintIssue[] };
+    // On a whole post, only the cover's and the closing slide's own problems.
+    const issues = checked.issues.filter((x) => x.page === null || x.page === 0 || x.page === last);
+    covers.push({ letter, base64: phone[0].base64 });
+    facts.push({ name: b.name, facts: f });
+    const { photo, ...rest } = f;
+    options.push({
+      boardId: id,
+      letter,
+      name: b.name,
+      cover: { ...rest, photo: photo ? (b.assets[photo]?.name ?? photo) : null },
+      problems: [...coverProblems(f, b.slideWidth), ...issues.map((x) => `${x.page === null ? '' : x.page === 0 ? 'cover, ' : 'closing slide, '}${x.rule}: ${x.message}`)],
+      image: await sideBySide([...phone.map((x) => ({ base64: x.base64 })), { base64: tile.base64 }]),
+    });
   }
   return {
     options,
@@ -1173,7 +1166,10 @@ const openCovers = () => useStore.getState().project.boards.filter((b) => isCove
 const PROJECT_METHODS = new Set(['view_photos', 'make_covers', 'review_covers', 'use_cover', 'make_formats', 'record_performance', 'performance', 'taste', 'rename_project', 'get_history', 'list_styles', 'list_projects', 'list_library', 'create_from_template', 'save_template', 'save_reference', 'batch', 'list_brands', 'get_brand', 'save_brand', 'export_brand', 'import_brand', 'use_brand', 'make_variants', 'list_email_templates', 'create_email', 'get_feedback', 'list_boards', 'list_photos', 'asset_stats', 'create_board', 'duplicate_board', 'delete_board', 'update_board', 'render_overview', 'new_project', 'open_project', 'save_project', 'undo', 'redo', 'list_fonts', 'import_photos']);
 
 /** Methods whose purpose is to bring a board into focus. */
-const ACTIVATES = new Set(['create_email', 'activate_board', 'create_board', 'duplicate_board', 'select', 'export_slides']);
+const ACTIVATES = new Set(['create_email', 'activate_board', 'create_board', 'duplicate_board', 'select']);
+
+/** Methods that take their row by id and draw it where it is, so the user's row never changes. */
+const BY_ID = new Set(['render_slides', 'export_slides', 'lint']);
 
 /** Methods that only look: they leave the active board and selection exactly as the user had them. */
 const READ_ONLY = new Set(['view_photos', 'review_covers', 'performance', 'taste', 'send_check', 'get_history', 'compare_overlay', 'preview_email', 'list_styles', 'list_links', 'list_projects', 'list_library', 'list_brands', 'get_brand', 'lint', 'email_html', 'list_email_templates', 'get_feedback', 'get_state', 'list_boards', 'list_photos', 'render_slides', 'render_overview', 'list_fonts', 'unused_photos', 'asset_stats']);
@@ -1185,6 +1181,14 @@ function requireBoard(id: unknown): string {
   }
   return id;
 }
+
+/** The row a call is about: params.boardId, else the active one. */
+function boardFor(p: Params): Doc {
+  const s = useStore.getState();
+  return p?.boardId ? s.project.boards.find((b) => b.id === requireBoard(p.boardId))! : s.doc;
+}
+
+const layoutOf = (b: Doc) => getLayout(b.nodes, useStore.getState().fontsVersion);
 
 function today() {
   const d = new Date();
@@ -1679,7 +1683,6 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
 
   async render_overview(p) {
     const s = useStore.getState();
-    const prev = s.project.activeBoardId;
     const all = s.project.boards;
     let ids: string[];
     let note: string | undefined;
@@ -1687,7 +1690,7 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
     else if (all.length <= OVERVIEW_ROWS) ids = all.map((b) => b.id);
     else {
       // The active row and its neighbours, OVERVIEW_ROWS in all, kept inside the project.
-      const ai = Math.max(0, all.findIndex((b) => b.id === prev));
+      const ai = Math.max(0, all.findIndex((b) => b.id === s.project.activeBoardId));
       const from = Math.max(0, Math.min(ai - Math.floor((OVERVIEW_ROWS - 1) / 2), all.length - OVERVIEW_ROWS));
       ids = all.slice(from, from + OVERVIEW_ROWS).map((b) => b.id);
       note = `Rendered rows ${rowLetter(from)}–${rowLetter(from + OVERVIEW_ROWS - 1)} (${OVERVIEW_ROWS} of ${all.length}): the active row ${rowLetter(ai)} and its neighbours. Pass boardIds for others (spread_list_boards finds them).`;
@@ -1700,7 +1703,6 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
       const img = await renderBoardStripBase64(id, p.maxSide ?? 2000);
       images.push({ ...img, index, letter: rowLetter(index), name: b.name, status: b.status ?? null, ...(b.finished ? { finished: true } : {}), note: b.note ?? null, slideCount: b.slides.length });
     }
-    useStore.getState().setActiveBoard(prev);
     return { images, boardCount: all.length, ...(note ? { note } : {}) };
   },
 
@@ -2244,38 +2246,40 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
   },
 
   async render_slides(p) {
-    const n = useStore.getState().doc.slides.length;
+    const board = boardFor(p);
+    const n = board.slides.length;
     const idx: number[] = (p.slides?.length ? p.slides : [...Array(n).keys()]).filter((i: number) => i >= 0 && i < n);
     const view: RenderView = ['squint', 'grayscale', 'phone', 'grid'].includes(p.view) ? p.view : 'normal';
     // The grid tile is the cover's job: slide 1 unless slides were named.
     const which = view === 'grid' && !p.slides?.length ? [0] : idx;
-    return { view, images: await renderSlidesBase64(which, p.scale ?? 0.4, undefined, view), ...(view !== 'normal' ? { look: VIEW_LOOK[view] } : {}) };
+    return { view, images: await renderSlidesBase64(which, p.scale ?? 0.4, board.id, view), ...(view !== 'normal' ? { look: VIEW_LOOK[view] } : {}) };
   },
 
   async export_slides(p) {
-    const s = useStore.getState();
-    const folder: string = p.folder ?? `${defaultDir()}/${safeFileName(s.doc.name)}-${today()}`;
+    const board = boardFor(p);
+    const folder: string = p.folder ?? `${defaultDir()}/${safeFileName(board.name)}-${today()}`;
     // 1× when the slide is already full social size (1080 wide: Instagram shows exactly that, so a bigger
     // file only gets resized by Instagram and comes out softer), 2× for anything smaller.
     const files = await exportSlides({
-      scale: p.scale ?? (s.doc.slideWidth >= 1080 ? 1 : 2),
+      boardId: board.id,
+      scale: p.scale ?? (board.slideWidth >= 1080 ? 1 : 2),
       format: p.format === 'jpeg' || p.format === 'jpg' ? 'jpeg' : 'png',
       quality: p.quality,
       slides: p.slides,
-      prefix: p.prefix ?? safeFileName(s.doc.name),
+      prefix: p.prefix ?? safeFileName(board.name),
       includeStrip: !!p.includeStrip,
     });
     // The caption goes up with the post, so it is saved beside the whole set.
-    if (s.doc.caption && !p.slides) files.push(captionFile(s.doc.caption, p.prefix ?? safeFileName(s.doc.name)));
+    if (board.caption && !p.slides) files.push(captionFile(board.caption, p.prefix ?? safeFileName(board.name)));
     await writeFiles(folder, files.map((f) => ({ name: f.name, data: f.blob })));
-    s.toast(`Exported ${files.length} files`, 'success');
+    useStore.getState().toast(`Exported ${files.length} files`, 'success');
     return { folder, files: files.map((f) => f.name) };
   },
 
-  async lint() {
+  async lint(p) {
     const s = useStore.getState();
-    const d = s.doc;
-    const layout = currentLayout();
+    const d = boardFor(p);
+    const layout = layoutOf(d);
     const base = lintBoard(d, layout, activeBrand(), s.project);
     // Text over photos and gradients needs the pixels: draw the slides without text and measure.
     let photo: LintIssue[] = [];
@@ -2563,8 +2567,8 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
   async save_project(p) {
     const s = useStore.getState();
     const path: string = p.path ?? s.filePath ?? `${defaultDir()}/${safeFileName(s.doc.name)}.spread`;
-    await writeToPath(path, await serializeProject());
-    s.set({ filePath: path, dirty: false });
+    // The same quick save the app makes: only what changed is written, and work done meanwhile stays unsaved.
+    await saveProjectTo(path);
     return { path };
   },
 
@@ -2770,35 +2774,49 @@ export async function runAutomation(method: string, params: Params = {}, caller:
   if (!fn) throw new Error(`Unknown method "${method}". Known: ${Object.keys(handlers).join(', ')}`);
   // Finished rows are locked references: refuse before anything changes (batch stops at this step).
   guardFinished(method, params);
-  // Read-only calls must not disturb the user: restore their active board and selection afterwards.
+  // Claude never yanks the user's row away. A call aimed at another row works there and hands
+  // everything back: the active row, the selection, and the text or crop being edited. A call that
+  // finishes in one go (most of them) does that before the screen can redraw, so nothing flickers and
+  // a text editor stays open. One that has to wait for something (photos, a web page) lets the user
+  // finish typing first.
+  const other = !!params.boardId && !PROJECT_METHODS.has(method) && !BY_ID.has(method) && method !== 'activate_board' && requireBoard(params.boardId) !== useStore.getState().project.activeBoardId;
+  if (other && ASYNC.has(method)) await userDoneTyping();
   const before = useStore.getState();
-  // Writes aimed at another row also hand focus back, so Claude never yanks the user's active board.
-  const targetsOther = !!params.boardId && params.boardId !== before.project.activeBoardId && !ACTIVATES.has(method);
-  const restore = READ_ONLY.has(method) || targetsOther ? { board: before.project.activeBoardId, selection: before.selection } : null;
-  // Board-scoped methods accept boardId: switch to that board first (the user sees it light up).
-  if (params.boardId && !PROJECT_METHODS.has(method) && method !== 'activate_board') {
-    useStore.getState().setActiveBoard(requireBoard(params.boardId));
-  }
-  try {
-    const result =
-      (await asClaude(async () => {
-        const r = await fn(params, caller);
-        // The first real row in a new project: its untouched blank starter row goes, in the same
-        // undo step, and the rows in the answer are read again so the letters are right.
-        const gone = MAKES_ROW.has(method) ? consumeStarter() : null;
-        return gone && r && typeof r === 'object' ? { ...r, ...rowsField(), starterRemoved: `The blank starter row "${gone}" was removed; row letters moved up.` } : r;
-      }, `spread_${method}`)) ?? {};
-    // Claude acted: what the user changed before this is now seen (get_feedback, get_state rows).
-    if (!READ_ONLY.has(method) && !SWITCHES_PROJECT.has(method) && method !== 'new_project' && method !== 'rename_project' && method !== 'batch' && method !== 'select') markSeen();
-    return result;
-  } finally {
-    if (restore) {
-      const st = useStore.getState();
-      if (st.project.activeBoardId !== restore.board) st.setActiveBoard(restore.board);
-      useStore.setState({ selection: restore.selection.filter((id) => !!findNode(useStore.getState().doc.nodes, id)) });
-    }
-  }
+  const back = other && !ACTIVATES.has(method) ? { board: before.project.activeBoardId, selection: before.selection, editing: before.editingTextId, cropping: before.croppingId } : null;
+  let handedBack = false;
+  const handBack = () => {
+    if (!back || handedBack) return;
+    handedBack = true;
+    const st = useStore.getState();
+    // The user went to another row while a long call ran: leave them there.
+    if (st.project.activeBoardId !== params.boardId) return;
+    st.setActiveBoard(back.board);
+    const nodes = useStore.getState().doc.nodes;
+    const there = (id: string | null) => (id && findNode(nodes, id) ? id : null);
+    useStore.setState({ selection: back.selection.filter((id) => there(id)), editingTextId: there(back.editing), croppingId: there(back.cropping) });
+  };
+  const result =
+    (await asClaude(async () => {
+      let r: unknown;
+      try {
+        if (other) useStore.getState().setActiveBoard(params.boardId);
+        const out = fn(params, caller);
+        r = out instanceof Promise ? await out : out;
+      } finally {
+        handBack();
+      }
+      // The first real row in a new project: its untouched blank starter row goes, in the same
+      // undo step, and the rows in the answer are read again so the letters are right.
+      const gone = MAKES_ROW.has(method) ? consumeStarter() : null;
+      return gone && r && typeof r === 'object' ? { ...r, ...rowsField(), starterRemoved: `The blank starter row "${gone}" was removed; row letters moved up.` } : r;
+    }, `spread_${method}`)) ?? {};
+  // Claude acted: what the user changed before this is now seen (get_feedback, get_state rows).
+  if (!READ_ONLY.has(method) && !SWITCHES_PROJECT.has(method) && method !== 'new_project' && method !== 'rename_project' && method !== 'batch' && method !== 'select') markSeen();
+  return result;
 }
+
+/** Row methods that wait for something (a photo, a page, a render) before they finish. */
+const ASYNC = new Set(['list_links', 'swap_photos', 'use_listing', 'fill_slides', 'repeat', 'set_overlay', 'compare_overlay', 'export_pdf', 'add_email_section', 'email_html', 'send_check', 'preview_email', 'export_email', 'fill_listing_cards', 'move_board']);
 
 const SWITCHES_PROJECT = new Set(['open_project', 'new_project', 'list_projects']);
 

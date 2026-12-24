@@ -41,9 +41,6 @@ import TasteDialog from './components/TasteDialog';
 import PostNumbersDialog from './components/PostNumbersDialog';
 
 export default function App() {
-  const modal = useStore((s) => s.modal);
-  const toasts = useStore((s) => s.toasts);
-  const doc = useStore((s) => s.doc);
   const chatOpen = useStore((s) => s.chatOpen) && isElectron;
   const homeOpen = useStore((s) => s.homeOpen);
 
@@ -75,18 +72,9 @@ export default function App() {
     };
   }, []);
 
-  useEffect(() => {
-    ensureDocFonts(doc);
-  }, [doc]);
-
-  useEffect(() => {
-    document.title = `${doc.name} — Spread`;
-  }, [doc.name]);
-
-  const close = () => useStore.getState().set({ modal: null });
-  const emailRoot = emailRootOf(doc);
   return (
     <div className={`app ${chatOpen ? 'with-chat' : ''} ${isElectron ? 'with-tabs' : ''}`}>
+      <DocEffects />
       {isElectron && <TabBar />}
       <TopBar />
       <LeftPanel />
@@ -96,7 +84,36 @@ export default function App() {
       <CanvasDock />
       {homeOpen && <Home />}
       {isElectron && <Switcher />}
-      {modal === 'export' && (emailRoot ? <EmailExportDialog onClose={close} root={emailRoot} nodes={doc.nodes} /> : doc.kind === 'document' ? <PdfExportDialog /> : <ExportDialog />)}
+      <Dialogs />
+      <Toasts />
+    </div>
+  );
+}
+
+// Kept out of App so that an edit (a new doc) or a toast doesn't re-render every panel.
+
+/** The document's fonts and the window title follow the active row. */
+function DocEffects() {
+  const doc = useStore((s) => s.doc);
+  useEffect(() => {
+    ensureDocFonts(doc);
+  }, [doc]);
+
+  useEffect(() => {
+    document.title = `${doc.name} — Spread`;
+  }, [doc.name]);
+  return null;
+}
+
+function Dialogs() {
+  const modal = useStore((s) => s.modal);
+  // Only an open dialog needs the row itself.
+  const doc = useStore((s) => (s.modal ? s.doc : null));
+  const close = () => useStore.getState().set({ modal: null });
+  const emailRoot = doc && emailRootOf(doc);
+  return (
+    <>
+      {modal === 'export' && (emailRoot ? <EmailExportDialog onClose={close} root={emailRoot} nodes={doc!.nodes} /> : doc?.kind === 'document' ? <PdfExportDialog /> : <ExportDialog />)}
       {modal === 'pdf' && <PdfExportDialog />}
       {modal === 'new-board' && <NewBoardDialog />}
       {modal === 'claude' && <ClaudeDialog />}
@@ -128,23 +145,29 @@ export default function App() {
         </Modal>
       )}
       <FolderPickerHost />
-      <div className="toasts">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.kind ?? ''}${t.action || t.sticky ? ' has-action' : ''}`}>
-            <span>{t.text}</span>
-            {t.action && (
-              <button className="toast-action" onClick={() => useStore.getState().dismissToast(t.id, 'action')}>
-                {t.action.label}
-              </button>
-            )}
-            {t.sticky && (
-              <button className="toast-close" aria-label="Close" title="Close" onClick={() => useStore.getState().dismissToast(t.id)}>
-                ×
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
+    </>
+  );
+}
+
+function Toasts() {
+  const toasts = useStore((s) => s.toasts);
+  return (
+    <div className="toasts">
+      {toasts.map((t) => (
+        <div key={t.id} className={`toast ${t.kind ?? ''}${t.action || t.sticky ? ' has-action' : ''}`}>
+          <span>{t.text}</span>
+          {t.action && (
+            <button className="toast-action" onClick={() => useStore.getState().dismissToast(t.id, 'action')}>
+              {t.action.label}
+            </button>
+          )}
+          {t.sticky && (
+            <button className="toast-close" aria-label="Close" title="Close" onClick={() => useStore.getState().dismissToast(t.id)}>
+              ×
+            </button>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

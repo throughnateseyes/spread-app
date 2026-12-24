@@ -979,6 +979,16 @@ export function activeOrigin(): { x: number; y: number } {
   return boardFrames(p).get(p.activeBoardId) ?? { x: 0, y: 0 };
 }
 
+/**
+ * Resolves once no text or crop is being edited, or after `max` ms: for work of Claude's that has to
+ * change the row or project on screen, so it doesn't cut the user off mid-word.
+ */
+export async function userDoneTyping(max = 8000) {
+  const end = Date.now() + max;
+  const busy = () => !!(useStore.getState().editingTextId || useStore.getState().croppingId);
+  while (busy() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+}
+
 /** After adding a variation: emails show their row, to compare them; anything else shows every board. */
 export function fitVariations() {
   const detail = useStore.getState().doc.kind === 'email' ? 'row' : 'all';

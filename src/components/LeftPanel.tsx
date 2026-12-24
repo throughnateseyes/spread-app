@@ -39,7 +39,9 @@ import './panels.css';
 export default function LeftPanel() {
   const tab = useStore((s) => s.leftTab);
   const set = useStore((s) => s.set);
-  const photoCount = useStore((s) => s.doc.assetOrder.filter((id) => s.doc.assets[id]?.kind !== 'font').length);
+  const order = useStore((s) => s.doc.assetOrder);
+  const assets = useStore((s) => s.doc.assets);
+  const photoCount = useMemo(() => order.filter((id) => assets[id]?.kind !== 'font').length, [order, assets]);
   const rowCount = useStore((s) => s.project.boards.length);
   return (
     <div className="panel left">

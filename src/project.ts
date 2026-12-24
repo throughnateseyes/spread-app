@@ -785,6 +785,19 @@ export async function loadProjectBytes(data: Uint8Array, path: string | null): P
 
 // ---------- save / open / new ----------
 
+/** Saves the open project to `path` for Claude: into its own file like autosave, else as a new file. */
+export async function saveProjectTo(path: string): Promise<void> {
+  const s = useStore.getState();
+  if (isElectron && s.filePath === path) {
+    s.set({ dirty: true });
+    if (!(await flushSave())) throw new Error(`Couldn't save ${path}.`);
+    return;
+  }
+  await writeProjectFile(path, s, s.filePath ?? path);
+  const now = useStore.getState();
+  s.set({ filePath: path, dirty: now.project !== s.project || now.comments !== s.comments });
+}
+
 export async function saveProject(saveAs = false): Promise<boolean> {
   const s = useStore.getState();
   // The desktop app's ⌘S: the same save autosave makes (safety copy first, quick save when it can).

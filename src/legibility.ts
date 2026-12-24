@@ -126,7 +126,7 @@ function shadeThatPasses(rgb: [number, number, number], lums: number[], target: 
 }
 
 /**
- * Contrast issues for text over photos, gradients and see-through shapes on the active board.
+ * Contrast issues for text over photos, gradients and see-through shapes on a board.
  * Needs the live canvas (it renders); returns [] for emails and boards with no such text.
  */
 export async function lintPhotoContrast(doc: Doc, layout: LayoutMap): Promise<LintIssue[]> {
@@ -139,7 +139,7 @@ export async function lintPhotoContrast(doc: Doc, layout: LayoutMap): Promise<Li
   });
   const k = SCALE_FOR(doc.slideWidth);
   const pages = [...new Set(list.map((p) => p.page))].sort((a, b) => a - b);
-  const shots = await renderBackdrops(pages, hide, k);
+  const shots = await renderBackdrops(doc.id, pages, hide, k);
   const issues: LintIssue[] = [];
   const label = (n: TextNode) => (n.key ? `"${n.key}"` : `"${n.text.slice(0, 32).replace(/\n/g, ' ')}${n.text.length > 32 ? '…' : ''}"`);
   for (const p of list) {

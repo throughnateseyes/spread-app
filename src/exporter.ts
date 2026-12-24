@@ -1,9 +1,10 @@
 import Konva from 'konva';
-import { useStore, currentLayout, activeOrigin } from './store';
+import { useStore, boardFrames } from './store';
+import { getLayout } from './layout';
 import { absoluteBoxes, canvasRefs, setSourceOverride } from './render';
 import { ensurePreviews, loadFull, pinPreviews, PRIORITY } from './assets';
 import { walk } from './tree';
-import type { Box, SceneNode } from './types';
+import type { Box, Doc, SceneNode } from './types';
 
 // Export renders a clone of the board being exported (its group in the live content layer; the whole
 // layer only when another row could show through, see sourceFor) on an offscreen stage at scale 1,
@@ -11,6 +12,11 @@ import type { Box, SceneNode } from './types';
 // (decoded per slide, so memory stays bounded) instead of the on-screen previews. Renders that use
 // previews (phone preview, strips, Claude's looks, Home and library pictures) first decode and pin
 // every preview the row draws (withPreviews): previews are decoded on demand, not at open.
+//
+// Rendering never changes what the user sees or is doing: any row is drawn from its own group in the
+// content layer without making it the active one, and text being edited (hidden on the canvas under
+// the editor) is shown in the copy instead of closing the editor. So autosave's Home picture and
+// Claude's looks can run while someone types.
 
 export interface ExportOptions {
   scale: number;
@@ -24,17 +30,23 @@ export interface ExportOptions {
   boardId?: string;
 }
 
-/** Rendering always works on the active board; switch to the requested one first. */
-function useBoard(id?: string) {
-  if (id) useStore.getState().setActiveBoard(id);
+/** The board to render, as it is now (default: the active one). */
+function boardOf(id?: string): Doc {
+  const s = useStore.getState();
+  const b = id ? s.project.boards.find((x) => x.id === id) : s.doc;
+  if (!b) throw new Error('That row is no longer in the project.');
+  return b;
 }
+
+/** Where a board sits on the canvas. */
+const originOf = (id: string) => boardFrames(useStore.getState().project).get(id) ?? { x: 0, y: 0 };
 
 const MAX_CANVAS = 16000;
 
-/** Every photo the active board draws (visible image layers at any depth, repeats and frames included). */
-function boardPhotos(): string[] {
+/** Every photo a board draws (visible image layers at any depth, repeats and frames included). */
+function boardPhotos(id: string): string[] {
   const out = new Set<string>();
-  walk(useStore.getState().doc.nodes, (n) => {
+  walk(boardOf(id).nodes, (n) => {
     if (!n.visible) return false;
     if (n.type === 'image' && n.assetId) out.add(n.assetId);
   });
@@ -42,12 +54,12 @@ function boardPhotos(): string[] {
 }
 
 /**
- * Runs a render of the active board with all of its photos' previews decoded and pinned (the memory
+ * Runs a render of a board with all of its photos' previews decoded and pinned (the memory
  * budget can't evict them mid-render). Previews are decoded on demand (assets.ts), so a row that
  * was never scrolled to has none until now.
  */
-async function withPreviews<T>(fn: () => Promise<T>): Promise<T> {
-  const ids = boardPhotos();
+async function withPreviews<T>(id: string, fn: () => Promise<T>, only?: Set<string>): Promise<T> {
+  const ids = boardPhotos(id).filter((a) => !only || only.has(a));
   const unpin = pinPreviews(ids);
   try {
     await ensurePreviews(ids, PRIORITY.now);
@@ -57,10 +69,8 @@ async function withPreviews<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function quiesce() {
-  // Editing/cropping state changes what the content layer draws; clear it first.
-  const s = useStore.getState();
-  if (s.editingTextId || s.croppingId) s.set({ editingTextId: null, croppingId: null });
+/** Waits for fonts, and for the canvas to show the latest change. */
+async function settle() {
   await document.fonts.ready;
   // Let React commit the state change (rAF alone stalls when the window is in the background).
   await new Promise((r) => {
@@ -70,7 +80,7 @@ async function quiesce() {
 }
 
 /**
- * What the offscreen layer is built from: the active board's own group (`board:<id>`, see BoardView in
+ * What the offscreen layer is built from: the board's own group (`board:<id>`, see BoardView in
  * Canvas.tsx), or the whole content layer when that can't give the same pixels.
  *
  * A board group is self-contained: its slide backgrounds and layers sit at the board's canvas origin,
@@ -81,14 +91,13 @@ async function quiesce() {
  * layer is kept for that case only: the board has a background blur and another row's drawn bounds
  * reach the region being rendered (bleed included). Also when the group isn't on the canvas yet.
  */
-function sourceFor(live: Konva.Layer, region: Box | null): Konva.Container {
-  const s = useStore.getState();
-  const id = 'board:' + s.doc.id;
+function sourceFor(live: Konva.Layer, board: Doc, region: Box | null): Konva.Container {
+  const id = 'board:' + board.id;
   const groups = live.getChildren();
   const own = groups.find((g) => g.id() === id) as Konva.Group | undefined;
   if (!own) return live;
-  if (region && blurReach(s.doc.nodes) > 0) {
-    const reach = blurReach(s.doc.nodes);
+  if (region && blurReach(board.nodes) > 0) {
+    const reach = blurReach(board.nodes);
     const r = { x: region.x - reach, y: region.y, w: region.w + reach * 2, h: region.h };
     for (const g of groups) {
       if (g === own || !g.visible()) continue;
@@ -100,18 +109,17 @@ function sourceFor(live: Konva.Layer, region: Box | null): Konva.Container {
 }
 
 /**
- * Runs `fn` on an offscreen layer holding a clone of the active board's group (or of the whole content
+ * Runs `fn` on an offscreen layer holding a clone of the board's group (or of the whole content
  * layer, see sourceFor). `region` is the canvas-space area that will be rendered, for that check.
  */
-function withOffscreenLayer<T>(fn: (layer: Konva.Layer) => Promise<T>, region: Box | null = null): Promise<T> {
+function withOffscreenLayer<T>(board: Doc, fn: (layer: Konva.Layer) => Promise<T>, region: Box | null = null): Promise<T> {
   const live = canvasRefs.content;
   if (!live) throw new Error('Canvas not ready');
-  const s = useStore.getState();
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:-100000px;top:0;width:10px;height:10px;overflow:hidden;';
   document.body.appendChild(host);
-  const stage = new Konva.Stage({ container: host, width: s.doc.slideWidth, height: s.doc.slideHeight });
-  const src = sourceFor(live, region);
+  const stage = new Konva.Stage({ container: host, width: board.slideWidth, height: board.slideHeight });
+  const src = sourceFor(live, board, region);
   let layer: Konva.Layer;
   if (src === live) layer = live.clone() as Konva.Layer;
   else {
@@ -119,6 +127,12 @@ function withOffscreenLayer<T>(fn: (layer: Konva.Layer) => Promise<T>, region: B
     layer = new Konva.Layer({ ...live.getAttrs() });
     layer.add(src.clone() as Konva.Group);
   }
+  const own = layer.getChildren().find((g) => g.id() === 'board:' + board.id) as Konva.Group | undefined;
+  // The canvas hides rows that are off screen and dims rejected ones; a render shows the design as it is.
+  own?.visible(true);
+  own?.opacity(1);
+  const editing = useStore.getState().editingTextId;
+  if (own && editing) showText(own, editing);
   stage.add(layer);
   return fn(layer).finally(() => {
     stage.destroy();
@@ -126,18 +140,22 @@ function withOffscreenLayer<T>(fn: (layer: Konva.Layer) => Promise<T>, region: B
   });
 }
 
-/** The active board's whole strip in canvas space: what any render of it can touch. */
-function stripRegion(): Box {
-  const d = useStore.getState().doc;
-  const o = activeOrigin();
+/** The text being edited is hidden on the canvas (the editor sits over it): show it in the copy. */
+function showText(root: Konva.Group, id: string) {
+  const g = root.findOne((k: Konva.Node) => k.id() === id) as Konva.Group | undefined;
+  for (const c of g?.getChildren?.() ?? []) if (c.opacity() === 0) c.opacity(1);
+}
+
+/** The board's whole strip in canvas space: what any render of it can touch. */
+function stripRegion(d: Doc): Box {
+  const o = originOf(d.id);
   return { x: o.x, y: o.y, w: d.slideWidth * d.slides.length, h: d.slideHeight };
 }
 
-function assetsIn(region: Box): Set<string> {
-  const s = useStore.getState();
-  const abs = absoluteBoxes(s.doc.nodes, currentLayout());
+function assetsIn(board: Doc, region: Box): Set<string> {
+  const abs = absoluteBoxes(board.nodes, getLayout(board.nodes, useStore.getState().fontsVersion));
   const out = new Set<string>();
-  walk(s.doc.nodes, (n) => {
+  walk(board.nodes, (n) => {
     if (!n.visible) return false;
     const b = abs.get(n.id);
     if (n.type === 'image' && n.assetId && b && b.x < region.x + region.w && b.x + b.w > region.x && b.y < region.y + region.h && b.y + b.h > region.y) {
@@ -183,28 +201,34 @@ function render(layer: Konva.Layer, region: Box, pixelRatio: number, format: 'pn
 
 /** Renders slides to canvases with full-res photos. `each` receives (slideIndex, canvas). */
 /** `prepare` runs once on the offscreen copy before anything is drawn (to hide layers in it, say). */
-async function renderSlides(indices: number[], pixelRatio: number, format: 'png' | 'jpeg', fullRes: boolean, each: (i: number, c: HTMLCanvasElement) => Promise<void>, prepare?: (layer: Konva.Layer) => void) {
+async function renderSlides(boardId: string, indices: number[], pixelRatio: number, format: 'png' | 'jpeg', fullRes: boolean, each: (i: number, c: HTMLCanvasElement) => Promise<void>, prepare?: (layer: Konva.Layer) => void) {
   // Full resolution decodes each slide's photos from their bytes below; previews only otherwise.
-  if (!fullRes) return withPreviews(() => renderSlidesNow(indices, pixelRatio, format, false, each, prepare));
-  return renderSlidesNow(indices, pixelRatio, format, true, each, prepare);
+  if (!fullRes) {
+    // Only the photos on these slides (and what a blur at their edges can see).
+    const board = boardOf(boardId);
+    const reach = blurReach(board.nodes);
+    const need = new Set(indices.flatMap((i) => [...assetsIn(board, { x: i * board.slideWidth - reach, y: 0, w: board.slideWidth + reach * 2, h: board.slideHeight })]));
+    return withPreviews(boardId, () => renderSlidesNow(boardId, indices, pixelRatio, format, false, each, prepare), need);
+  }
+  return renderSlidesNow(boardId, indices, pixelRatio, format, true, each, prepare);
 }
 
-async function renderSlidesNow(indices: number[], pixelRatio: number, format: 'png' | 'jpeg', fullRes: boolean, each: (i: number, c: HTMLCanvasElement) => Promise<void>, prepare?: (layer: Konva.Layer) => void) {
-  await quiesce();
-  const s = useStore.getState();
-  const W = s.doc.slideWidth;
-  const H = s.doc.slideHeight;
-  const o = activeOrigin();
-  const reach = blurReach(s.doc.nodes);
-  await withOffscreenLayer(async (layer) => {
+async function renderSlidesNow(boardId: string, indices: number[], pixelRatio: number, format: 'png' | 'jpeg', fullRes: boolean, each: (i: number, c: HTMLCanvasElement) => Promise<void>, prepare?: (layer: Konva.Layer) => void) {
+  await settle();
+  const board = boardOf(boardId);
+  const W = board.slideWidth;
+  const H = board.slideHeight;
+  const o = originOf(boardId);
+  const reach = blurReach(board.nodes);
+  await withOffscreenLayer(board, async (layer) => {
     prepare?.(layer);
     const cache = new Map<string, ImageBitmap>();
     try {
       for (const i of indices) {
         const region = { x: i * W, y: 0, w: W, h: H };
-        const bleed = { l: Math.min(reach, i * W), r: Math.min(reach, (s.doc.slides.length - 1 - i) * W) };
+        const bleed = { l: Math.min(reach, i * W), r: Math.min(reach, (board.slides.length - 1 - i) * W) };
         if (fullRes) {
-          const need = assetsIn({ ...region, x: region.x - bleed.l, w: W + bleed.l + bleed.r });
+          const need = assetsIn(board, { ...region, x: region.x - bleed.l, w: W + bleed.l + bleed.r });
           for (const [id, bmp] of cache) {
             if (!need.has(id)) {
               bmp.close();
@@ -226,13 +250,12 @@ async function renderSlidesNow(indices: number[], pixelRatio: number, format: 'p
       setSourceOverride(null);
       for (const b of cache.values()) b.close();
     }
-  }, stripRegion());
+  }, stripRegion(board));
 }
 
 export async function exportSlides(opts: ExportOptions): Promise<{ name: string; blob: Blob }[]> {
-  useBoard(opts.boardId);
-  const s = useStore.getState();
-  const n = s.doc.slides.length;
+  const board = boardOf(opts.boardId);
+  const n = board.slides.length;
   const indices = (opts.slides?.length ? opts.slides : [...Array(n).keys()]).filter((i) => i >= 0 && i < n);
   const prefix = opts.prefix || 'slide';
   const ext = opts.format === 'png' ? 'png' : 'jpg';
@@ -240,20 +263,21 @@ export async function exportSlides(opts: ExportOptions): Promise<{ name: string;
   const out: { name: string; blob: Blob }[] = [];
   let done = 0;
   opts.onProgress?.(0, total);
-  await renderSlides(indices, opts.scale, opts.format, true, async (i, c) => {
+  await renderSlides(board.id, indices, opts.scale, opts.format, true, async (i, c) => {
     out.push({ name: `${prefix}-${String(i + 1).padStart(2, '0')}.${ext}`, blob: await toBlob(c, opts.format, opts.quality ?? 0.95) });
     opts.onProgress?.(++done, total);
   });
   if (opts.includeStrip) {
-    const W = s.doc.slideWidth * n;
-    const ratio = Math.min(opts.scale, MAX_CANVAS / W, MAX_CANVAS / s.doc.slideHeight);
-    await withPreviews(async () => {
-      await quiesce();
-      await withOffscreenLayer(async (layer) => {
-        const o = activeOrigin();
-        const c = render(layer, { x: o.x, y: o.y, w: W, h: s.doc.slideHeight }, ratio, 'jpeg');
+    const W = board.slideWidth * n;
+    const ratio = Math.min(opts.scale, MAX_CANVAS / W, MAX_CANVAS / board.slideHeight);
+    await withPreviews(board.id, async () => {
+      await settle();
+      const now = boardOf(board.id);
+      await withOffscreenLayer(now, async (layer) => {
+        const o = originOf(board.id);
+        const c = render(layer, { x: o.x, y: o.y, w: W, h: board.slideHeight }, ratio, 'jpeg');
         out.push({ name: `${prefix}-strip.jpg`, blob: await toBlob(c, 'jpeg', 0.92) });
-      }, stripRegion());
+      }, stripRegion(now));
     });
     opts.onProgress?.(++done, total);
   }
@@ -262,10 +286,10 @@ export async function exportSlides(opts: ExportOptions): Promise<{ name: string;
 
 /** Quick JPEG renders (preview-resolution photos) for the phone preview. Caller revokes the URLs. */
 export async function renderPreviews(scale = 0.5, boardId?: string): Promise<string[]> {
-  useBoard(boardId);
-  const n = useStore.getState().doc.slides.length;
+  const board = boardOf(boardId);
+  const n = board.slides.length;
   const urls: string[] = [];
-  await renderSlides([...Array(n).keys()], scale, 'jpeg', false, async (_i, c) => {
+  await renderSlides(board.id, [...Array(n).keys()], scale, 'jpeg', false, async (_i, c) => {
     urls.push(URL.createObjectURL(await toBlob(c, 'jpeg', 0.85)));
   });
   return urls;
@@ -273,37 +297,35 @@ export async function renderPreviews(scale = 0.5, boardId?: string): Promise<str
 
 /** The whole board as one image (all slides side by side), longest side capped — for comparing variations. */
 export async function renderBoardStripBase64(boardId: string, maxSide = 2400): Promise<{ boardId: string; mime: string; base64: string; width: number; height: number }> {
-  useBoard(boardId);
-  return withPreviews(() => stripBase64(boardId, maxSide));
+  return withPreviews(boardId, () => stripBase64(boardId, maxSide));
 }
 
 async function stripBase64(boardId: string, maxSide: number): Promise<{ boardId: string; mime: string; base64: string; width: number; height: number }> {
-  await quiesce();
-  const s = useStore.getState();
-  const W = s.doc.slideWidth * s.doc.slides.length;
-  const H = s.doc.slideHeight;
+  await settle();
+  const board = boardOf(boardId);
+  const W = board.slideWidth * board.slides.length;
+  const H = board.slideHeight;
   const ratio = Math.min(1, maxSide / Math.max(W, H));
-  const o = activeOrigin();
-  return withOffscreenLayer(async (layer) => {
+  const o = originOf(boardId);
+  return withOffscreenLayer(board, async (layer) => {
     const c = render(layer, { x: o.x, y: o.y, w: W, h: H }, ratio, 'jpeg');
     return { boardId, mime: 'image/jpeg', base64: c.toDataURL('image/jpeg', 0.85).split(',')[1], width: c.width, height: c.height };
-  }, stripRegion());
+  }, stripRegion(board));
 }
 
 /** The whole board on a canvas at 1x, or smaller when that wouldn't fit one (`ratio` says how much). */
 export async function renderBoardCanvas(boardId: string, maxSide = 8000): Promise<{ canvas: HTMLCanvasElement; ratio: number }> {
-  useBoard(boardId);
-  return withPreviews(() => boardCanvas(maxSide));
+  return withPreviews(boardId, () => boardCanvas(boardId, maxSide));
 }
 
-async function boardCanvas(maxSide: number): Promise<{ canvas: HTMLCanvasElement; ratio: number }> {
-  await quiesce();
-  const s = useStore.getState();
-  const W = s.doc.slideWidth * s.doc.slides.length;
-  const H = s.doc.slideHeight;
+async function boardCanvas(boardId: string, maxSide: number): Promise<{ canvas: HTMLCanvasElement; ratio: number }> {
+  await settle();
+  const board = boardOf(boardId);
+  const W = board.slideWidth * board.slides.length;
+  const H = board.slideHeight;
   const ratio = Math.min(1, maxSide / Math.max(W, H));
-  const o = activeOrigin();
-  return withOffscreenLayer(async (layer) => ({ canvas: render(layer, { x: o.x, y: o.y, w: W, h: H }, ratio, 'jpeg'), ratio }), stripRegion());
+  const o = originOf(boardId);
+  return withOffscreenLayer(board, async (layer) => ({ canvas: render(layer, { x: o.x, y: o.y, w: W, h: H }, ratio, 'jpeg'), ratio }), stripRegion(board));
 }
 
 /**
@@ -347,24 +369,24 @@ function viewed(c: HTMLCanvasElement, view: RenderView): HTMLCanvasElement {
 
 /** Base64 JPEG renders for automation (Claude looks at these). See RenderView for `view`. */
 export async function renderSlidesBase64(indices: number[], scale = 0.4, boardId?: string, view: RenderView = 'normal'): Promise<{ index: number; mime: string; base64: string }[]> {
-  useBoard(boardId);
-  const d = useStore.getState().doc;
+  const d = boardOf(boardId);
   // Phone and grid views fix their own size; the others use the scale asked for.
   const k = view === 'phone' ? (d.kind === 'email' ? 375 : 390) / d.slideWidth : view === 'grid' ? Math.min(1, 520 / d.slideWidth) : scale;
   const out: { index: number; mime: string; base64: string }[] = [];
-  await renderSlides(indices, k, 'jpeg', false, async (i, c) => {
+  await renderSlides(d.id, indices, k, 'jpeg', false, async (i, c) => {
     out.push({ index: i, mime: 'image/jpeg', base64: viewed(c, view).toDataURL('image/jpeg', 0.85).split(',')[1] });
   });
   return out;
 }
 
 /**
- * The active board's slides drawn with the given layers hidden (all text, for the photo contrast check),
+ * A board's slides drawn with the given layers hidden (all text, for the photo contrast check),
  * as pixels. Preview-resolution photos, `scale` × slide size. Keyed by slide index.
  */
-export async function renderBackdrops(indices: number[], hideIds: Set<string>, scale: number): Promise<Map<number, ImageData>> {
+export async function renderBackdrops(boardId: string, indices: number[], hideIds: Set<string>, scale: number): Promise<Map<number, ImageData>> {
   const out = new Map<number, ImageData>();
   await renderSlides(
+    boardId,
     indices,
     scale,
     'png',

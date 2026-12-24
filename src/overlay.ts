@@ -141,7 +141,6 @@ export async function overlayFromPath(boardId: string, path: string) {
 export async function overlayFromBoard(boardId: string, fromBoardId: string) {
   const name = boardById(fromBoardId).name;
   const { canvas, ratio } = await renderBoardCanvas(fromBoardId);
-  useStore.getState().setActiveBoard(boardId);
   const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
   if (!blob) throw new Error(`Couldn't render "${name}".`);
   return place(boardId, blob, `${name}.png`, { scale: 1 / ratio });

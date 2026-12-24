@@ -135,12 +135,14 @@ async function readSkill(skill) {
 }
 
 async function readGuide(topic) {
+  if (REFERENCE[topic]) return REFERENCE[topic].text;
   let guide = await readSkill(GUIDES[topic].skill);
   if (guide === null) throw new BridgeError(`The ${topic} guide is missing from this install.`);
   if (WITH_CRAFT.has(topic)) {
     const craft = await readSkill('spread-craft');
     if (craft) guide = `${guide}\n\n---\n\n${craft.replace(/^# .*\n+/, '# The foundations (spread-craft)\n\n')}`;
   }
+  if (topic === 'eblast') guide += `\n\n---\n\n# Email boards\n\n${EMAIL}`;
   // Every guide ends with what this user's finished work has taught so far.
   const notes = await readNotes();
   return notes
@@ -181,10 +183,14 @@ const COORDS = `COORDINATES (for photos, backgrounds and seam-crossing elements;
 
 const BOARDS = `BOARDS: A project holds several boards stacked as rows on one canvas (emails next to each other share one row, side by side, so variations compare at a glance), lettered by position (row A at the top, then B, C…; "row C" = boards[2]). Each board has a status the user sets by hand: 'picked', 'rejected' or null (picked is the in-progress verdict among directions). A row the user FINISHED (finishedAt set, locked: true) is final and locked: it's a reference for later work, saved to the library. Never edit a finished row's design; tools that would change it are refused. Links and send settings can still change on it (where a click goes isn't the design): spread_update_nodes with only { id, link } per update, and spread_update_board caption / platform / imageUrls / phoneLayout. To build on one, spread_duplicate_board and edit the copy. Only the user can reopen it. Each board is one design — kind 'carousel' (a strip of slides), 'email' (600px wide, height grows with content) or 'document' (pages of any size for any medium: resume, flyer, poster, one-pager, banner, single post; units are points, pages never bleed into each other, exports to PDF with real text or PNG) — with its own id, name, note, slide size and layers; the photo tray is shared by all boards. Board-scoped tools act on the ACTIVE board unless you pass boardId (the app then switches to that board, which the user sees highlighted). Board ids are stable; node ids are unique per board.`;
 
-const BOARD_ID_DESC = 'Board to act on (from spread_list_boards / spread_get_state boards[].id). Omit for the active board. Passing it makes that board active.';
+const BOARDS_SHORT = `Rows are lettered A, B, C… from the top; "row C" = boards[2]. locked: true is a finished row: never edit it, duplicate it. Tools act on the active row unless you pass boardId. More in spread_guide 'start'.`;
+
+const BOARD_ID_DESC = 'Board to act on (from spread_list_boards / spread_get_state boards[].id). Omit for the active board. The user stays on the row they are on.';
 const boardId = z.string().optional().describe(BOARD_ID_DESC);
 
 const COLORS = `COLORS: '#RRGGBB' or '#RRGGBBAA'. Text 'fill' is a color string. Shape/frame 'fill' is a Paint: {kind:'solid', color} or {kind:'linear', angle (deg), from, to, grain?} (gradient — great for darkening a photo behind text), {kind:'radial', cx, cy (0-1), radius (1 = the longer side), from, to, grain?}, or {kind:'mesh', points:[{x, y (0-1), color}, ...2-6], softness (0-1), grain?} (colors melting together). grain is 0-1; 0.2-0.4 keeps a gradient from looking digital. Angle is CSS-style, the direction the gradient runs from 'from' to 'to': 0 = to top, 90 = to right, 180 = to bottom, 270 = to left. A scrim that darkens toward the bottom of a slide is {kind:'linear', angle:180, from:'#00000000', to:'#000000B3'}.`;
+
+const LAYERS = `Layer fields, colors, keys and coordinates are in spread_guide 'layers': read it once before your first call. Colors: '#RRGGBB' or '#RRGGBBAA'; a shape or frame fill is a Paint, e.g. {kind:'solid', color} or {kind:'linear', angle, from, to}.`;
 
 const NODE_SPEC = `NODE SPEC fields (all optional except type). Build words as stacks, then use frames for boxes and cards, then raw layers for pictures and shapes:
 - stack (spread_add_nodes only; becomes an ordinary auto layout frame that hugs, with no fill and no clipping): dir ('v' column, default | 'h' row), gap (role name | number | 'auto', default 'auto'), pad (role | number | {x,y} | {t,r,b,l}, each side a role or number; default 0), align ('start'|'center'|'end'), justify, width (number | 'fill'; omitted = hug; a 'v' stack inside a 'v' stack with a width fills it), fill, radius/cornerRadius and other frame props, place ({ slide (0-based), at: 'top-left'|'top'|'top-right'|'left'|'center'|'right'|'bottom-left'|'bottom'|'bottom-right', inset: role | number, default 'page' }: top-level only, ignored on email boards), children (stack | text | image | rect | frame specs). gap 'auto' reads the children in two levels: the lines of a heading unit (eyebrow, headline, subhead, meta) sit at related; heading unit to body is item after a one-line heading, group after two or more lines (together, the copy); leading pictures (media), the copy and a trailing action (cta, price) sit one level further out, group when the copy gap is item and section when it is group (no body: group). A one-line heading + body pair gets item; label+value and heading-family pairs get related; like items (same role, or keys differing by a trailing number) get item. Generated stacks are keyed <stackKey>-media, -copy, -heading, -body, -action and reported in nested. On a slide, [eyebrow, headline, body, cta] becomes [[eyebrow · 16 · headline] · 48 · body] · 96 · cta. lint's uniform-gap uses the same rule, so a flat list of role-tagged children in an auto stack is the easy way to pass; name every gap when you nest by hand.
@@ -205,14 +211,12 @@ const nodeSpec = z
   .passthrough()
   .describe('A node: { type, ...props }. See the tool description for fields. Frames may nest `children`.');
 
-// ---------------------------------------------------------------------------
-// Server + tools
-// ---------------------------------------------------------------------------
+const LINT_RULES = `LINT RULES (spread_lint): off-page, crosses-page (documents) / crosses-seam (carousels), margin (inside the page margins; carousels use 60, which a stack placed at the page inset clears), overflow (text cut off by a fixed-height box), tiny-text, line-length (body lines outside ~25–95 characters), widow (one word alone on a paragraph's last line), baseline (text top off the document baseline grid), contrast (below 4.5:1, or 3:1 for large type, against a solid background), photo-contrast (text over a photo, gradient or see-through shape: the slide is drawn without text and the pixels under each line are measured; it fails when the worst tenth of the line is under target, and the message says whether white or black text would pass, or to add a scrim or move the text), leading (display type above 1.25 line height, body text under 1.3), tracking (small all-caps under +3% letter spacing; big lowercase type with positive tracking), caps-body (three or more lines of all-caps), focal-point (two texts competing to lead a slide, or a lead under 1.4x the next size without a heavier weight), safe-zone (on 9:16 posts, text in the strips Stories, Reels and TikTok cover: top 250, bottom 380, right 140 of the lower half, at 1080 wide), palette (without a brand: three or more distinct accent hues), overlap (text blocks colliding), text-style (layers that differ from their style), alignment (left edges 0.5–3 units apart: a near miss; right-aligned blocks are judged by their right edge), spacing (with a baseline grid: stacked gaps off the grid; without one: gaps that differ by ≤2 units), type-system (more than 2 families or 6 sizes), empty-page, soft-photo (a photo enlarged past 115% of its own pixels, or under 150 dpi on a print page: zoom the crop out, shrink the frame or use a larger photo; on boards of every kind). Spacing and hierarchy rules (warnings; each message names the frame, the numbers and the fix): off-scale (a gap or padding not on the board's spacing scale), free-layer (two or more text or frame layers floating outside auto layout on one slide; mark deliberate ones free), uniform-gap (three or more unlike children at one gap, where a stack's gap 'auto' would have grouped them), grouping (a stack inside a stack whose gap is not tighter than the outer one; a heading unit needs at most half), card-padding (a filled or stroked frame whose padding is smaller than its gap), gap-count (more than five distinct gaps on a board), type-steps (two font sizes less than 1.2x apart). Taste (warnings, once the user has picked or finished 3+ rows of this kind): taste (where this board sits outside the middle half of what the user liked: busier, wordier, a smaller lead, more accents…, with the fix and the reject reason it matches; spread_taste has the whole profile). Fix taste warnings or say in one line why this one breaks the pattern on purpose. On email boards only the spacing rules (not free-layer or type-steps), soft-photo, text-style, repeat, link, narrow-text, tiny-text (body under 14px or labels under 12px, small on a phone) and the brand rules run; spread_email_html checks the rest.`;
 
-const server = new McpServer(
-  { name: 'spread', version: CONNECTOR_VERSION ?? 'dev' },
-  {
-    instructions: `Spread is the user's local design canvas (a Figma replacement): carousels, emails, and pages of any size (resumes, posters, slides, banners). These tools drive the running desktop app live — the user sees every change on their canvas and can tweak by hand afterwards. You design and iterate; the user directs and makes the final call.
+// How to work in Spread. Too long for the server's instructions or a tool description, which Claude
+// Code cuts at about 2,000 characters (scripts/test-mcp.mjs checks them), so it's served as guides.
+const START = `# Working in Spread
+
 ${STACKS}
 CRAFT: decide in order: one job per slide → one lead (at least 1.5x the next size) → value (works in grayscale) → color (neutrals plus one accent, spent on the action) → type (a real scale, tight display, open small caps) → space. spread_guide craft has the foundations (the medium guides include it). Before showing work, look like a designer: spread_lint, then spread_render_slides normal, view 'squint' (the lead wins?) and view 'phone' (every word readable?); 'grayscale' when color carries contrast, 'grid' for a carousel cover. TASTE: Spread measures every row the user picks, rejects or finishes; spread_taste { kind } is what they like in numbers (read it before proposing directions), and lint's 'taste' rule flags a draft outside it. FORMATS: spread_make_formats lays a carousel out again as a Story, Reel cover or email header (one idea, every format). PERFORMANCE: spread_record_performance puts a post's Instagram numbers on its row; spread_performance ranks posts by saves and shares and names last week's best, the one a weekly post starts from.
 STYLES: every board has a spacing scale (get_state returns scale { unit, steps, roles }); every gap and padding is a role name or a step on it, and raw numbers off it snap to the nearest step (reported in snapped) unless the call says spacing: 'free'. Layers the user edited by hand are never snapped. On top of the scale, a project can have named text styles and spacing tokens (spread_list_styles). When it has them, use them: a text child with a role picks up the text style of the same name, set textStyle on other text and space on frames, and to change a type or spacing decision change the style once with spread_save_styles rather than editing layers.
@@ -237,7 +241,31 @@ DESIGN NOTES: the user's taste, learned from finished work, rides along at the e
 Follow-up turns: call spread_get_feedback FIRST, unless a <spread-context> block (Spread's own chat panel) shows nothing changed since your last turn (picked/rejected rows, current selection, hand edits). Never overwrite layers listed in userTouched without asking; leave rejected rows alone.
 When the user says "this", "the selected text" or "this row", the selection and activeBoardId from spread_get_feedback (or spread_get_state) are the referent. Rows are lettered A, B, C… from the top.
 ${BOARDS}
-${COORDS}`,
+${COORDS}
+${LINT_RULES}`;
+const REFERENCE = {
+  start: { about: 'how to work in Spread, read once per chat before building or editing: layout and spacing, styles, brand, projects and big projects, photos, covers, listings, captions, the usual flows, the library, rows, coordinates, lint rules', text: START },
+  layers: { about: 'every field a layer takes (stack, frame, text, image, shape), roles, keys, colors, effects and coordinates; read before the first spread_add_nodes', text: `# Layers\n\n${NODE_SPEC}\n${KEYS}\n${COLORS}\n${COORDS}` },
+};
+
+// ---------------------------------------------------------------------------
+// Server + tools
+// ---------------------------------------------------------------------------
+
+const server = new McpServer(
+  { name: 'spread', version: CONNECTOR_VERSION ?? 'dev' },
+  {
+    instructions: `Spread is the user's local design canvas (a Figma replacement): carousels, emails and pages of any size. These tools drive the running app live: the user sees every change and tweaks by hand afterwards. You design and iterate; the user directs and decides.
+FIRST, once per chat, before building or editing: spread_guide 'start' (how to work in Spread: layout, photos, covers, listings, captions, projects, the library), then the guide for the medium (carousel, eblast, document). For a new job also 'director'. Before your first spread_add_nodes: 'layers' (every layer field). Skip a guide that is already loaded as a skill.
+The rules that matter most:
+- Follow-up turns start with spread_get_feedback: what the user picked, changed by hand and has selected. "This" means their selection. Never overwrite layers in userTouched without asking.
+- Rows with locked: true are done and locked. Never edit one: spread_duplicate_board and edit the copy.
+- Type goes in auto layout stacks on the board's spacing scale (inside, related, item, group, section, page). Only pictures and deliberate exceptions float, marked free.
+- Look at photos (spread_view_photos) before placing them. For a carousel, offer 3-4 covers first (spread_make_covers). A listing link: spread_use_listing, never retyped facts. A carousel ends with its caption saved (spread_update_board).
+- Use the project's brand (spread_get_brand) and text styles (spread_list_styles) when it has them.
+- Tools act on the open project. For another: spread_list_projects, then spread_open_project.
+- Chain steps with spread_batch. Before showing work: spread_lint, then look at spread_render_slides (normal, then 'squint' and 'phone') and fix what you see.
+- If something looks unexpected, spread_history says who changed it.`,
   },
 );
 
@@ -277,10 +305,10 @@ tool(
   'spread_guide',
   {
     title: 'Design guide',
-    description: `Returns Spread's design workflow and quality bar for a medium. Call it before designing anything and follow it. Topics: ${Object.entries(GUIDES)
+    description: `Returns Spread's design workflow and quality bar for a medium. Call it before designing anything and follow it. Topics: ${Object.entries({ ...REFERENCE, ...GUIDES })
       .map(([k, g]) => `'${k}' (${g.about})`)
       .join('; ')}. Read-only; works without the app running.`,
-    inputSchema: { topic: z.enum(Object.keys(GUIDES)).describe('director for running any new job, or the medium to design for') },
+    inputSchema: { topic: z.enum([...Object.keys(REFERENCE), ...Object.keys(GUIDES)]).describe('start first, then the medium to design for; director for running any new job; layers before adding layers') },
     annotations: { readOnlyHint: true },
   },
   handle(async ({ topic }) => text(await readGuide(topic))),
@@ -351,8 +379,7 @@ tool(
   {
     title: 'Get Spread document',
     description: `Returns one board (the active one, or boardId): boardId, kind, note, name, slideWidth, slideHeight, slideCount, background, slides [{index, background}], layout grid, selection (node ids the user has selected on the active board), the full node tree (every stored prop plus \`box\` {x,y,w,h} = resolved absolute strip coordinates, and children for frames), photos [{id, name, width, height, usedCount}] (the photos placed on THIS board only) with photoCount and unusedPhotoCount for the whole shared tray (page it with spread_list_photos), and boards[] (id, index, name, kind, note, tags (when it has any), active, slideCount, nodeCount, status, finishedAt, createdAt): every row when the project has 12 or fewer; beyond that the active row, 3 rows either side and rows whose status or finish changed since your last change, plus boardCount and boardsNote (spread_list_boards finds the rest). When the board itself is finished, finished { at, why } says so: read it, don't edit it. scale { unit, steps, roles: { inside, related, item, group, section, page } } is this board's spacing scale: use role names or steps for every gap and padding. Call this first and again whenever you need fresh ids or positions (the user may have edited by hand). When the user says "this", "the selected text", "this row", etc., call this and treat the current selection / active board as what they mean (pass no boardId, so you read the board they are on). Read it BEFORE anything that switches boards — switching (another boardId, render_overview) clears the selection.
-${BOARDS}
-${COORDS}`,
+${BOARDS_SHORT}`,
     inputSchema: {
       boardId,
       detail: z
@@ -490,7 +517,7 @@ tool(
   {
     title: 'List boards (rows)',
     description: `Lists the project's rows, top row first, a page at a time, with filters: { activeBoardId, boardCount (all rows), total (rows matching), offset, limit, boards: [{ id, index (0-based row), letter, name, kind, note (first 140 characters), tags? (only when the row has any), status ('picked'|'rejected'|null), finishedAt (ISO date or null), createdAt (ISO date, or null for older rows), slideCount, nodeCount, active?: true, locked?: true (finished) }], next?: { offset, limit } (the next page) }. Filters combine: status 'picked' | 'rejected' | 'none' (no verdict); finished true | false; kind; tag (rows carrying that tag); query (case-insensitive, in the name, note or tags); since (ISO date: made or finished on or after it). finished: true sorts newest finished first, so { finished: true, kind: 'carousel', limit: 5 } is "the last five finished carousels", the bar for the next one. limit defaults to 30 (max 200). Row letter = index (A = 0); "row 3" = index 2. Tags name the series a row belongs to (e.g. "listing", "sf-monthly"): when starting a new piece in a big project, look up earlier finished rows of the same series with spread_list_boards { finished: true, tag } and tag the new row to match. Read-only.
-${BOARDS}`,
+${BOARDS_SHORT}`,
     inputSchema: {
       status: z.enum(['picked', 'rejected', 'none']).optional().describe("Only rows with this verdict; 'none' = no verdict."),
       finished: z.boolean().optional().describe('true: only finished (locked) rows, newest finished first. false: only open rows.'),
@@ -572,7 +599,7 @@ tool(
 Each option: name (the idea in 2–4 words), note (why someone would stop, and the tradeoff), nodes (NODE SPECs as in spread_add_nodes, on a two-slide strip: slide 0 is the cover, slide 1 the closing slide, so x from slideWidth or place: { slide: 1 }). Pictures: { type: 'image', photo: '#14', x: 0, y: 0, w: 1080, h: 1350, free: 'bleed' }; without a crop they are centered on their subject. Type in placed stacks with roles and keys (headline, cta…), as always.
 Options must be different IDEAS, not one layout restyled: vary at least two of photo, hook (the words), where the type sits, typeface, scale. TOO ALIKE lists pairs that aren't. boardId = the carousel these are for (rows land below it and take its size, tags and background); leave it out for a post that doesn't exist yet.
 Then: look at every picture as a stranger scrolling past, fix each FIX line and anything you'd call generic with spread_update_nodes { boardId }, and look again with spread_review_covers. Only then show the user, with a recommendation.
-${COLORS}`,
+${LAYERS}`,
     inputSchema: {
       boardId: z.string().optional().describe('The carousel these covers are for, when it already exists.'),
       options: z
@@ -646,7 +673,7 @@ tool(
   {
     title: 'Create board',
     description: `Adds a new, empty board as a row — right after afterBoardId, or at the bottom when omitted — and makes it active. kind 'carousel' (default; slideWidth/slideHeight default 1080×1350, slideCount default 3), 'email' (600px wide, height grows with content; slide size params ignored) or 'document' (pages: preset 'letter' 612×792 by default, or slideWidth/slideHeight in pt; pageCount; margins in pt, default 54 = 0.75in; baseline grid step in pt, 0 = off). Document units are points (72/in): fontSize 10 = 10pt. Screen sizes work too (e.g. 1584×396 for a LinkedIn banner): units then map 1:1 to PNG pixels at 1x. The shared photo tray carries over. Use this for a genuinely different design; for variations of an existing one prefer spread_duplicate_board. Always give a name and, for a variation or alternative, a note. Returns { boardId, boards }.
-${BOARDS}`,
+${BOARDS_SHORT}`,
     inputSchema: {
       kind: z.enum(['carousel', 'email', 'document']).optional(),
       name: z.string().optional(),
@@ -748,11 +775,11 @@ tool(
   {
     title: 'Make other formats from a carousel (Story, Reel cover, email header)',
     description: `One idea, every format: reads a carousel (boardId, default the active row; a finished row is fine, it isn't changed) as an idea per slide (its words and what each is for: eyebrow, headline, subhead, body, cta…; the main photo and where its subject sits; a card or scrim; the colors) and lays it out again, as new rows right below it, on each format's own spacing scale instead of shrinking it:
-- story: 1080×1920, one frame per slide (slides picks which), copy kept clear of the top 256px, bottom 384px and the lower right buttons; split layouts give the photo what the copy leaves. A photo never fills more than stays sharp: one too short for 1920px (most landscape photos) fills a band on the copy's side and the slide color shows in the strip the platform covers (notes say so).
-- reel-cover: 1080×1920, the cover's heading only (eyebrow, headline, subhead), scaled up together so the headline reads in the profile grid (at least 112px) and the steps between them stay, inside the 4:5 feed and 3:4 grid crops.
+- story: 1080×1920, one frame per slide (slides picks which), copy kept clear of the top 256px, bottom 384px and the lower right buttons; split layouts give the photo what the copy leaves. A photo never fills more than stays sharp: one too short for 1920px fills a band on the copy's side (notes say so).
+- reel-cover: 1080×1920, the cover's heading only (eyebrow, headline, subhead), scaled up so the headline reads in the profile grid, inside the feed and grid crops.
 - email-header: a 600px email with a header section (a 3:2 photo, eyebrow, headline, one line and a button), the carousel's type proportions, case, weight and emphasis at email sizes, inbox-safe fonts (Georgia/Arial when the carousel's aren't in inboxes), subject and preheader filled from the headline. The button links to link if given, else the carousel's call-to-action link, another link on it, an address in its copy or note, or the post's Instagram link (notes say which). intoBoardId puts the section into an existing email instead (after its masthead, or at index).
-Each new crop is centered on the photo's subject (edges, color, contrast) within what the carousel showed.
-Page counters and "swipe" hints are left out; small pictures and decoration too (listed in notes). New rows carry the source's tags plus the format's and adaptedFrom. Returns { from, created: [{ format, boardId, name, size, slides, notes? }], boards }. Each row is a first layout: lint it, render it with view 'phone' ('grid' for a Reel cover) and fix what they find, then show the user. Reach for it when a carousel is picked or finished and the user wants it on Stories, as a Reel cover or in the next e-blast.`,
+Each new crop is centered on the photo's subject.
+Page counters, "swipe" hints and decoration are left out (listed in notes). New rows carry the source's tags plus the format's and adaptedFrom. Returns { from, created: [{ format, boardId, name, size, slides, notes? }], boards }. Each row is a first layout: lint it, render it with view 'phone' ('grid' for a Reel cover) and fix what they find, then show the user. Reach for it when a carousel is picked or finished and the user wants it on Stories, as a Reel cover or in the next e-blast.`,
     inputSchema: {
       boardId: z.string().optional().describe('The carousel to adapt (default: the active row).'),
       formats: z.array(z.enum(['story', 'reel-cover', 'email-header'])).optional().describe('Which formats (default: all three).'),
@@ -817,8 +844,7 @@ tool(
 Per variant, applied in this order: name + note → arrange (re-lays out the copy's existing photos in place: mode 'one-per-slide'|'panorama'|'collage'|'brick', gap, margin, radius, slides; keys, crops and text survive. The slide count becomes what the layout needs (or slides). Captions inside a photo on a middle slide follow that photo; layers on the last slide (price, CTA) move to the new last slide with its background; everything else keeps its slide. Still render and check: a new layout can put type over a busy area) → changes (patches addressed by key, or by source-board id) → add (new layers, NODE SPECs, may carry keys).
 Build the base with keyed layers first (headline, subhead, price, cta, photo-1…), then vary on purpose: layout, type pairing, color, crop emphasis, text placement. Name rows "<idea in 2–4 words>" (e.g. "Brick, Fraunces, warm"); note = one sentence of intent + one of the tradeoff.
 Returns { boardIds, boards: [{ boardId, row, letter, name }], missing: [{ boardId, variant, refs }] } — missing lists keys/ids that matched nothing (fix with spread_update_nodes {boardId}). Follow with spread_render_overview.
-${KEYS}
-${COLORS}`,
+${LAYERS}`,
     inputSchema: {
       boardId: z.string().optional().describe('Source board (default: the active board). It is not modified.'),
       variants: z
@@ -995,11 +1021,8 @@ tool(
   'spread_add_nodes',
   {
     title: 'Add layers',
-    description: `Adds layers (stack, text, image, rect, ellipse, frame) to a board (active, or boardId), top-most last, in one undo step. Optional parentId adds them inside that frame (coordinates then relative to the frame; ignored if it uses auto layout). A stack spec compiles to an auto layout frame: with gap 'auto' (the default) the gap comes from the children's roles, and unlike children are nested into media / copy (heading + body) / action stacks, each level further apart than the one inside it. place anchors a top-level stack to a slide corner or edge (inset default: the page role, or a document's own page margins) once, at creation, from its measured size: a later text change grows it away from that corner, so re-send place with spread_update_nodes to re-anchor. A raw gap or padding number off the board's scale snaps to the nearest step. On carousel and document boards, two or more loose top-level text layers (or text and frames) from this call on the same slide are wrapped into a stack that keeps their hierarchy; mark a layer free to leave it loose. spacing: 'free' keeps raw values and loose layers exactly as sent. Returns { ids (one per spec, same order), allIds, tree (compact: key, id, layout, gap, role, pad, box, children; text as key, id, role, fontSize, box, text), snapped?: [{ key | id, prop, from, to, role }], nested?: [{ key, into }], wrapped?: [{ key, id, children }], notes? }.
-${NODE_SPEC}
-${KEYS}
-${COLORS}
-${COORDS}
+    description: `Adds layers (stack, text, image, rect, ellipse, frame) to a board (active, or boardId), top-most last, in one undo step. Optional parentId adds them inside that frame (coordinates then relative to the frame; ignored if it uses auto layout). A stack spec compiles to an auto layout frame: with gap 'auto' (the default) the gap comes from the children's roles, and unlike children are nested into media / copy (heading + body) / action stacks, each level further apart than the one inside it. place anchors a top-level stack to a slide corner or edge (inset default: the page role, or a document's own page margins) once, at creation, from its measured size: a later text change grows it away from that corner, so re-send place with spread_update_nodes to re-anchor. A raw gap or padding number off the board's scale snaps to the nearest step. On carousel and document boards, two or more loose top-level text layers (or text and frames) from this call on the same slide are wrapped into a stack that keeps their hierarchy; mark a layer free to leave it loose. spacing: 'free' keeps raw values and loose layers exactly as sent. Returns { ids (in order), allIds, tree, snapped?, nested?, wrapped?, notes? }.
+${LAYERS}
 Design tips: build type as stacks with roles, nested so the spacing shows what belongs together (the eyebrow related to its headline, the body a group away, the CTA further still), and anchor each top-level stack with place so it keeps the page inset (64 on a 1080 slide). Give pictures x/y and mark them free. Avoid putting words across a seam unless the split is intentional (then free: 'seam'). Put a linear-gradient rect (free: 'overlay') between a photo and white text for legibility. Run spread_lint after building and fix every spacing warning.`,
     inputSchema: {
       nodes: z.array(nodeSpec).min(1),
@@ -1016,9 +1039,7 @@ tool(
   {
     title: 'Update layers',
     description: `Patches existing layers on one board (active, or boardId — ids are per board): updates = [{ id | key, ...props }]. A key patches every layer with that key on the board. Any NODE SPEC prop can be patched (x, y, w, h, text, fontSize, fill, crop, adjust, layout, ...). Nested objects (padding, crop, adjust, shadow, fill) are replaced wholesale — send the full object. Setting w/h on a 'hug' axis has no effect until you set sizingH/sizingV to 'fixed'. Email phone layout: { id, phoneStack: 'stack' | 'side-by-side' | null } on a row, { id, phoneFullWidth: true } on a photo or a frame holding one. gap and padding take numbers or role names; a partial padding object keeps the other sides. A raw gap or padding number off the board's scale snaps to the nearest step, except on layers the user edited by hand or with spacing: 'free'. place { slide, at, inset? } on a top-level frame or stack re-anchors it to a slide corner or edge from its current size (not on email boards). Returns { updated, missing (refs that matched nothing), tree (compact structure of what changed), snapped?, notes? }. One call = one undo step for the user.
-${KEYS}
-${COLORS}
-${COORDS}`,
+${LAYERS}`,
     inputSchema: {
       updates: z.array(z.object({ id: z.string().optional(), key: z.string().optional() }).passthrough()).min(1).describe('[{ id | key, ...props }]'),
       spacing: z.enum(['free']).optional().describe("'free': keep off-scale gap/padding numbers as sent."),
@@ -1176,6 +1197,7 @@ tool(
 // ---------------------------------------------------------------------------
 
 const EMAIL = `EMAIL BOARDS: kind 'email', 600px wide, height grows with content. One root auto-layout column frame whose children are sections (frames named "Section / …"). Edit with the normal node tools (spread_update_nodes by id/key; spread_add_nodes with parentId = a section or the root). Facts in template copy are {{TOKENS}} — replace every one with real values (export warns about leftovers). For grids of similar cards (listings, events), build one card and fill the rest with spread_repeat. Name repeated type (Body, Section heading) with spread_save_styles so one change reaches every layer. Set a layer's link with the link prop on spread_add_nodes / spread_update_nodes, and check them all with spread_list_links. Tracking tags for every link go on the board (spread_update_board tracking). Older [link:URL] name tags still work; setting link replaces them. Phone layout is on the layers: phoneStack on a row ('stack' | 'side-by-side'; unset = rows of photos or cards stack) and phoneFullWidth on a photo (edge to edge on phones). Text inside a card should hug or fill, never a narrow fixed width (spread_lint flags narrow-text). Layer-name tags the compiler reads: [alt:…] (image alt text), [button], [raster] (flatten to a picture); older [stack]/[nostack] tags still work, but phoneStack wins. Images must be on public URLs. The board remembers where (the user sets it in the Links panel; spread_list_links shows it): export with host: 'wordpress' when that's the choice and WordPress is connected (Spread uploads them and fills in the URLs); a saved folder URL or per-picture URLs are used automatically; otherwise export once, the user uploads the image folder, then re-export with baseUrl (saved on the board from then on). A picture that's already online (a listing photo) gets its own address with spread_update_board imageUrls and is left out of the export. HTML is only handed out when every picture has a full web address. For RentCafe, set platform: 'rentcafe' (spread_update_board) once. The board carries the subject and preview text (spread_update_board subject/preheader); export uses them. spread_render_slides shows the canvas; spread_preview_email shows the real HTML on desktop and phone, with fallback fonts and with images off, so run it before export. To match a past email, lay it over the board with spread_set_overlay and measure with spread_compare_overlay instead of writing your own scripts.`;
+const EMAIL_SHORT = `Before working on an email, read spread_guide 'eblast' (it ends with how email boards work). In short: one 600px column of sections; replace every {{TOKEN}}; links go in the link prop; pictures need public web addresses before the HTML is handed out; spread_preview_email shows the real HTML on desktop and phone.`;
 
 const emailOpts = {
   baseUrl: z.string().optional().describe("Public https folder URL the exported pictures are uploaded to; src = baseUrl + exported file name. Saved on the board (picture hosting 'One folder URL'), so later exports, Copy HTML and the Export window use it too."),
@@ -1192,7 +1214,7 @@ tool(
   {
     title: 'List email templates and sections',
     description: `Lists email templates (whole emails) and sections (blocks you can insert): the user's saved ones first (ids start with saved:, prefer them: they're the house look), then the built-in ones. { templates: [{ id, name, description, saved? }], sections: [...] }.
-${EMAIL}`,
+${EMAIL_SHORT}`,
     inputSchema: {},
     annotations: { readOnlyHint: true },
   },
@@ -1204,7 +1226,7 @@ tool(
   {
     title: 'Create email board',
     description: `Adds an email board (row) below the active one from a template ('blank', a built-in id, or a saved:… id from spread_list_email_templates) and makes it active. photoIds = tray asset ids, used in order for the template's photo slots. Returns { boardId }. Then call spread_get_state {boardId} to find the {{TOKEN}} layers and fill them with spread_update_nodes.
-${EMAIL}`,
+${EMAIL_SHORT}`,
     inputSchema: {
       template: z.string().optional().describe("Template id, or 'blank' (default)."),
       name: z.string().optional(),
@@ -1281,7 +1303,7 @@ tool(
   'spread_export_email',
   {
     title: 'Export email (HTML + images)',
-    description: "Writes the rendered pictures (at scale, default 2x) and email.html for an email board (active, or boardId) into folder (default: for a folder-hosted email, its send folder ~/Downloads/<board name>, kept on the board; otherwise ~/Pictures/Spread/<name>-email-<date>). On a finished row baseUrl, host, urls and platform are all fine, since they only say how it's sent. Unchanged pictures keep their file name and changed ones get a new one, so a sending tool never shows an old cached picture: with a folder URL (and every RentCafe email) names are readable, the send's name plus the picture's (sf-monthly-december-03-featured-photo.jpg, then -v2 when that picture changes after it was saved); with WordPress they carry a short hash (07-unit-6-photo-3f9a1c2b4d5e.jpg). Pictures come from the board's saved hosting: WordPress (uploads them; unchanged ones are reused), a folder URL, or each picture's own web address (urls / spread_update_board imageUrls, never exported). host: 'wordpress' uploads and saves that choice; it fails clearly if WordPress isn't connected (the user connects it once in Export → Upload to WordPress). baseUrl/urls/platform are saved on the board. Returns { ready, notReady?, missingAddresses?, folder, htmlFile, images, pictures: [{ nodeId, fileName, src }], bytes, warnings, subject, preheader, platform, hosted? }. email.html is only written when ready (every picture has a full web address), or as a draft with allowRelative. Without hosting: export once, the user uploads the picture files, then export again with baseUrl (the names stay the same). Sending through RentCafe (platform 'rentcafe', saved on the board; a board that hasn't said follows the project's other emails): RentCafe hosts the pictures, so they go to a folder: export once, the user drags the files into a RentCafe folder and gives you its link, then export again with baseUrl. When ready it also returns { html, copiedToClipboard, pasteSteps, note }; give the user the paste steps. In the app the same flow is Export → three steps: Save the pictures, paste the folder link (Spread loads every picture from it), Copy for RentCafe.",
+    description: "Writes the rendered pictures (at scale, default 2x) and email.html for an email board (active, or boardId) into folder (default: for a folder-hosted email, its send folder ~/Downloads/<board name>, kept on the board; otherwise ~/Pictures/Spread/<name>-email-<date>). On a finished row baseUrl, host, urls and platform are all fine, since they only say how it's sent. Unchanged pictures keep their file name and changed ones get a new one, so a sending tool never shows an old cached picture: with a folder URL (and every RentCafe email) names are readable, the send's name plus the picture's (sf-monthly-december-03-featured-photo.jpg, then -v2 when that picture changes after it was saved); with WordPress they carry a short hash (07-unit-6-photo-3f9a1c2b4d5e.jpg). Pictures come from the board's saved hosting: WordPress (uploads them; unchanged ones are reused), a folder URL, or each picture's own web address (urls / spread_update_board imageUrls, never exported). host: 'wordpress' uploads and saves that choice; it fails clearly if WordPress isn't connected (the user connects it once in Export → Upload to WordPress). baseUrl/urls/platform are saved on the board. Returns { ready, notReady?, missingAddresses?, folder, htmlFile, images, pictures: [{ nodeId, fileName, src }], bytes, warnings, subject, preheader, platform, hosted? }. email.html is only written when ready (every picture has a full web address), or as a draft with allowRelative. Without hosting: export once, the user uploads the picture files, then export again with baseUrl (the names stay the same). Sending through RentCafe (platform 'rentcafe', saved on the board; a board that hasn't said follows the project's other emails): RentCafe hosts the pictures, so they go to a folder: export once, the user drags the files into a RentCafe folder and gives you its link, then export again with baseUrl. When ready it also returns { html, copiedToClipboard, pasteSteps, note }; give the user the paste steps.",
     inputSchema: { ...emailOpts, host: z.enum(['wordpress']).optional().describe("Upload the pictures to the connected WordPress site, use their URLs, and save WordPress as the board's hosting."), folder: z.string().optional(), scale: z.number().min(1).max(3).optional(), boardId },
   },
   passthrough('export_email', 300_000),
@@ -1444,7 +1466,7 @@ tool(
   'spread_lint',
   {
     title: 'Check layout (lint)',
-    description: `Runs the app's mechanical layout checks on a board (active, or boardId) and returns { issues: [{ severity 'error'|'warn', rule, message, page, ids, keys }], summary }. Rules: off-page, crosses-page (documents) / crosses-seam (carousels), margin (inside the page margins; carousels use 60, which a stack placed at the page inset clears), overflow (text cut off by a fixed-height box), tiny-text, line-length (body lines outside ~25–95 characters), widow (one word alone on a paragraph's last line), baseline (text top off the document baseline grid), contrast (below 4.5:1, or 3:1 for large type, against a solid background), photo-contrast (text over a photo, gradient or see-through shape: the slide is drawn without text and the pixels under each line are measured; it fails when the worst tenth of the line is under target, and the message says whether white or black text would pass, or to add a scrim or move the text), leading (display type above 1.25 line height, body text under 1.3), tracking (small all-caps under +3% letter spacing; big lowercase type with positive tracking), caps-body (three or more lines of all-caps), focal-point (two texts competing to lead a slide, or a lead under 1.4x the next size without a heavier weight), safe-zone (on 9:16 posts, text in the strips Stories, Reels and TikTok cover: top 250, bottom 380, right 140 of the lower half, at 1080 wide), palette (without a brand: three or more distinct accent hues), overlap (text blocks colliding), text-style (layers that differ from their style), alignment (left edges 0.5–3 units apart: a near miss; right-aligned blocks are judged by their right edge), spacing (with a baseline grid: stacked gaps off the grid; without one: gaps that differ by ≤2 units), type-system (more than 2 families or 6 sizes), empty-page, soft-photo (a photo enlarged past 115% of its own pixels, or under 150 dpi on a print page: zoom the crop out, shrink the frame or use a larger photo; on boards of every kind). Spacing and hierarchy rules (warnings; each message names the frame, the numbers and the fix): off-scale (a gap or padding not on the board's spacing scale), free-layer (two or more text or frame layers floating outside auto layout on one slide; mark deliberate ones free), uniform-gap (three or more unlike children at one gap, where a stack's gap 'auto' would have grouped them), grouping (a stack inside a stack whose gap is not tighter than the outer one; a heading unit needs at most half), card-padding (a filled or stroked frame whose padding is smaller than its gap), gap-count (more than five distinct gaps on a board), type-steps (two font sizes less than 1.2x apart). Taste (warnings, once the user has picked or finished 3+ rows of this kind): taste (where this board sits outside the middle half of what the user liked: busier, wordier, a smaller lead, more accents…, with the fix and the reject reason it matches; spread_taste has the whole profile). Fix taste warnings or say in one line why this one breaks the pattern on purpose. On email boards only the spacing rules (not free-layer or type-steps), soft-photo, text-style, repeat, link, narrow-text, tiny-text (body under 14px or labels under 12px, small on a phone) and the brand rules run; spread_email_html checks the rest. Run it after every build pass and fix every error and every spacing warning before showing the user; other warnings need a reason to stay. Read-only.`,
+    description: `Runs the app's mechanical layout checks on a board (active, or boardId) and returns { issues: [{ severity 'error'|'warn', rule, message, page, ids, keys }], summary }. Each message names the layers, the numbers and the fix. It checks edges and seams, margins, cut-off, small and colliding text, contrast (on flat colors, and measured in the pixels over photos), line length and leading, competing leads, alignment, palette and type sizes, soft photos, Story safe zones, off-brand values, spacing and grouping (off-scale, free-layer, uniform-gap, grouping, card-padding, gap-count, type-steps), and taste (where this board sits outside what the user liked before: fix it, or say in a line why this one breaks the pattern). Email boards get the rules that apply to them. spread_guide 'start' lists every rule. Run it after every build pass and fix every error and every spacing warning before showing the user; other warnings need a reason to stay. Read-only.`,
     inputSchema: { boardId },
     annotations: { readOnlyHint: true },
   },

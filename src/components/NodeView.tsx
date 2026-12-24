@@ -4,7 +4,7 @@ import type Konva from 'konva';
 import type { Box, FrameNode, ImageNode, SceneNode, ShapeNode, TextNode } from '../types';
 import type { LayoutMap } from '../layout';
 import { displayText, letterSpacingPx, textFontStyle } from '../layout';
-import { cropGeometry, drawSource, ellipsePaintProps, filterString, imageSource, isExporting, paintProps, roundRectPath, shadowProps } from '../render';
+import { canvasRefs, cropGeometry, drawSource, ellipsePaintProps, filterString, imageSource, isExporting, paintProps, roundRectPath, shadowProps } from '../render';
 import { backdropScene, hasEffects, paintEffects } from '../effects';
 import { getAsset, markDrawn, peekThumbBitmap } from '../assets';
 import type { Theme } from '../theme';
@@ -92,17 +92,71 @@ const NodeView = memo(
   },
 );
 
+/** Device px kept around the canvas edge, past what a blur near it reads (120 layer px at most). */
+const EDGE = 200;
+
+/** Whether this is the canvas on screen (not a render, export or row picture made from a copy of it). */
+const isLive = (shape: Konva.Shape) => shape.getLayer() === canvasRefs.content;
+
+/** A box in the context's own space lies wholly off the canvas: nothing to draw. */
+function offCanvas(c: CanvasRenderingContext2D, m: DOMMatrix, w: number, h: number) {
+  const edge = EDGE + 120 * Math.hypot(m.a, m.b);
+  const xs = [m.e, m.e + m.a * w, m.e + m.c * h, m.e + m.a * w + m.c * h];
+  const ys = [m.f, m.f + m.b * w, m.f + m.d * h, m.f + m.b * w + m.d * h];
+  return Math.max(...xs) < -edge || Math.min(...xs) > c.canvas.width + edge || Math.max(...ys) < -edge || Math.min(...ys) > c.canvas.height + edge;
+}
+
+/** Text under this many device px is drawn a line at a time (Konva draws letter-spaced text letter by letter). */
+const SMALL_TEXT = 8;
+/** Where the baseline sits from the middle of a line, as a share of the font size, by font. */
+const baselines = new Map<string, number>();
+
+/** Konva's text drawing, minus the work nobody can see: text off screen, and letters too small to read. */
+function textScene(kctx: Konva.Context, shape: Konva.Shape) {
+  const t = shape as Konva.Text;
+  const full = () => (t as unknown as { _sceneFunc(c: Konva.Context): void })._sceneFunc(kctx);
+  if (!isLive(t)) return full();
+  const c = (kctx as any)._context as CanvasRenderingContext2D;
+  const m = c.getTransform();
+  const w = t.width();
+  if (offCanvas(c, m, w, t.height())) return;
+  const size = t.fontSize();
+  if (size * Math.hypot(m.a, m.b) >= SMALL_TEXT || !t.letterSpacing() || t.textDecoration() || t.align() === 'justify' || t.hasShadow()) return full();
+  const font = (t as unknown as { _getContextFont(): string })._getContextFont();
+  c.font = font;
+  c.textBaseline = 'alphabetic';
+  c.textAlign = 'left';
+  c.letterSpacing = `${t.letterSpacing()}px`;
+  c.fillStyle = t.fill() as string;
+  let base = baselines.get(font);
+  if (base === undefined) {
+    const b = c.measureText('M');
+    base = (b.fontBoundingBoxAscent - b.fontBoundingBoxDescent) / 2;
+    // A font still loading would leave another font's numbers here.
+    if (document.fonts.check(font)) baselines.set(font, base);
+  }
+  const lh = t.lineHeight() * size;
+  t.textArr.forEach((line, i) => {
+    const x = t.align() === 'center' ? (w - line.width) / 2 : t.align() === 'right' ? w - line.width : 0;
+    c.fillText(line.text, x, i * lh + lh / 2 + base);
+  });
+}
+
 /** A photo waiting for its picture. Konva can't read CSS variables, so the --well-like tones live here (as in theme.ts). */
 const PENDING_FILL: Record<Theme, string> = { light: '#ececef', dark: '#2a2a2d' };
 
 function ImageBody({ n, w, h }: { n: ImageNode; w: number; h: number }) {
-  const sceneFunc = (kctx: Konva.Context) => {
+  const sceneFunc = (kctx: Konva.Context, shape: Konva.Shape) => {
     const c = (kctx as any)._context as CanvasRenderingContext2D;
+    // Device px per node px, from the live transform (zoom × pixel ratio × export scale).
+    const m = c.getTransform();
+    if (isLive(shape) && offCanvas(c, m, w, h)) {
+      if (n.assetId) markDrawn(n.assetId);
+      return;
+    }
     c.save();
     roundRectPath(c, 0, 0, w, h, n.radius);
     c.clip();
-    // Device px per node px, from the live transform (zoom × pixel ratio × export scale).
-    const m = c.getTransform();
     const dev = Math.hypot(m.a, m.b) || 1;
     const full = imageSource(n.assetId);
     if (n.assetId) markDrawn(n.assetId);
@@ -182,7 +236,10 @@ function TextBody({ n, w, h, hidden }: { n: TextNode; w: number; h: number; hidd
       <>
         <Rect width={w} height={h} fill="rgba(0,0,0,0)" />
         <Shape
-          sceneFunc={(kctx: Konva.Context) => drawRichText((kctx as any)._context as CanvasRenderingContext2D, n, w)}
+          sceneFunc={(kctx: Konva.Context, shape: Konva.Shape) => {
+            const c = (kctx as any)._context as CanvasRenderingContext2D;
+            if (!isLive(shape) || !offCanvas(c, c.getTransform(), w, h)) drawRichText(c, n, w);
+          }}
           width={w}
           height={h}
           opacity={hidden ? 0 : 1}
@@ -196,6 +253,7 @@ function TextBody({ n, w, h, hidden }: { n: TextNode; w: number; h: number; hidd
     <>
       <Rect width={w} height={h} fill="rgba(0,0,0,0)" />
       <Text
+        sceneFunc={textScene}
         text={displayText(n)}
         width={w}
         fontFamily={n.fontFamily}

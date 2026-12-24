@@ -1,3 +1,4 @@
+import { decodeBitmap } from './decode';
 import { useEffect, useSyncExternalStore } from 'react';
 import type { AssetMeta } from './types';
 import { uid } from './tree';
@@ -383,7 +384,7 @@ async function decodeScaled(blob: Blob, meta: AssetMeta, max: number): Promise<H
   if (fit && (fit.width !== meta.width || fit.height !== meta.height)) {
     let bmp: ImageBitmap | null = null;
     try {
-      bmp = await createImageBitmap(blob, { imageOrientation: 'from-image', resizeWidth: fit.width, resizeHeight: fit.height, resizeQuality: 'high' });
+      bmp = await decodeBitmap(blob, { imageOrientation: 'from-image', resizeWidth: fit.width, resizeHeight: fit.height, resizeQuality: 'high' });
     } catch {
       bmp = null;
     }

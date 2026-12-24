@@ -185,12 +185,19 @@ export function nearBoardKey(project: Project, view: ViewState, size: { w: numbe
   return out.join('|');
 }
 
-/** Ref for a zero-size container that follows the view's pan with one CSS transform (no React render per frame). */
+/**
+ * Ref for a zero-size container that follows the view with no React render per frame: pan is one CSS
+ * transform, and zoom is the --z variable that sizes inside it are written in (see `cz`).
+ */
 export function usePanLayer() {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    let z = 0;
     const apply = (v: ViewState) => {
-      if (ref.current) ref.current.style.transform = `translate(${v.panX}px, ${v.panY}px)`;
+      const st = ref.current?.style;
+      if (!st) return;
+      st.transform = `translate(${v.panX}px, ${v.panY}px)`;
+      if (v.zoom !== z) st.setProperty('--z', String((z = v.zoom)));
     };
     apply(useStore.getState().view);
     return useStore.subscribe((s, prev) => {
@@ -200,11 +207,14 @@ export function usePanLayer() {
   return ref;
 }
 
+/** A length in canvas px as it shows at the current zoom, plus fixed screen px. */
+const cz = (canvas: number, screen = 0) => `calc(${canvas}px * var(--z) + ${screen}px)`;
+
 const NO_BUSY: ReadonlySet<string> = new Set();
 
 export default function SlideHeaders() {
   const project = useStore((s) => s.project);
-  // Zoom re-renders the chrome (sizes are in screen px); pan does not: it moves the layer below.
+  // Pan and zoom move and size the chrome in CSS. A row only re-renders when zoom changes what it shows.
   const zoom = useStore((s) => s.view.zoom);
   const size = useCanvasSize();
   const nearKey = useStore((s) => nearBoardKey(s.project, s.view, size));
@@ -258,7 +268,12 @@ export default function SlideHeaders() {
             fh={f.h}
             active={b.id === project.activeBoardId}
             multi={multi}
-            zoom={zoom}
+            // Slide labels need vertical room; when zoomed far out with several rows, show only the board header.
+            slideLabels={b.kind !== 'email' && (!multi || BOARD_GAP * zoom >= 64)}
+            // The button needs its own height plus the next row's header, or the two collide.
+            sectionRoom={!multi || BOARD_GAP * zoom >= 96}
+            sectionLabel={f.w * zoom >= 120}
+            tight={b.kind === 'email' && (f.w + EMAIL_GAP) * zoom < 280}
             setBusyFor={setBusyFor}
           />
         );
@@ -277,7 +292,10 @@ const BoardChrome = memo(function BoardChrome({
   fh,
   active,
   multi,
-  zoom,
+  slideLabels,
+  sectionRoom,
+  sectionLabel,
+  tight,
   setBusyFor,
 }: {
   board: Doc;
@@ -290,7 +308,10 @@ const BoardChrome = memo(function BoardChrome({
   fh: number;
   active: boolean;
   multi: boolean;
-  zoom: number;
+  slideLabels: boolean;
+  sectionRoom: boolean;
+  sectionLabel: boolean;
+  tight: boolean;
   setBusyFor: (id: string, on: boolean) => void;
 }) {
   const frame = { x: fx, y: fy, w: fw, h: fh };
@@ -301,10 +322,8 @@ const BoardChrome = memo(function BoardChrome({
   const [finishAt, setFinishAt] = useState<null | { x: number; y: number }>(null);
   const [finishedMenu, setFinishedMenu] = useState<null | { x: number; y: number }>(null);
   const [tagsAt, setTagsAt] = useState<null | { x: number; y: number }>(null);
-  const z = zoom;
-  // Relative to the pan layer, which carries panX / panY.
-  const left = frame.x * z;
-  const top = frame.y * z;
+  // Positions are relative to the pan layer, which carries the view.
+  const left = cz(frame.x);
   const busy = editing !== null || !!menu || !!reasonMenu || !!finishAt || !!finishedMenu || !!tagsAt;
   useEffect(() => {
     setBusyFor(board.id, busy);
@@ -313,10 +332,7 @@ const BoardChrome = memo(function BoardChrome({
   const W = board.slideWidth;
   const isEmail = board.kind === 'email';
   const unit = board.kind === 'document' ? 'page' : 'slide';
-  // Slide labels need vertical room; when zoomed far out with several rows, show only the board header.
-  const slideLabels = !isEmail && (!multi || BOARD_GAP * z >= 64);
-  // The button needs its own height plus the next row's header, or the two collide.
-  const addSection = isEmail && !!emailRootOf(board) && (!multi || BOARD_GAP * z >= 96);
+  const addSection = isEmail && !!emailRootOf(board) && sectionRoom;
   const KindIcon = isEmail ? IconEmail : board.kind === 'document' ? IconPage : IconCarousel;
   const n = board.slides.length;
   const meta = isEmail ? `Email · ${W} wide` : board.kind === 'document' ? `Pages · ${n}` : `${isCoverOption(board) ? 'Cover option' : 'Carousel'} · ${n} slide${n === 1 ? '' : 's'}`;
@@ -434,8 +450,8 @@ const BoardChrome = memo(function BoardChrome({
   return (
     <>
       <div
-        className={`board-header ${active ? 'active' : ''} ${multi ? '' : 'solo'} ${isEmail ? 'beside' : ''} ${isEmail && (frame.w + EMAIL_GAP) * z < 280 ? 'tight' : ''} ${status ?? ''}`}
-        style={{ left, top: top - 32, width: isEmail ? (frame.w + EMAIL_GAP) * z - 16 : Math.max(frame.w * z, multi ? 360 : 240) }}
+        className={`board-header ${active ? 'active' : ''} ${multi ? '' : 'solo'} ${isEmail ? 'beside' : ''} ${tight ? 'tight' : ''} ${status ?? ''}`}
+        style={{ left, top: cz(frame.y, -32), width: isEmail ? cz(frame.w + EMAIL_GAP, -16) : `max(${cz(frame.w)}, ${multi ? 360 : 240}px)` }}
         onMouseDown={activate}
       >
         {multi ? (
@@ -552,7 +568,7 @@ const BoardChrome = memo(function BoardChrome({
       {/* Slide numbers sit under the slides; slide actions live in the canvas right-click menu. */}
       {slideLabels &&
         board.slides.map((sl, i) => (
-          <div key={sl.id} className="slide-header" style={{ left: left + i * W * z, top: top + frame.h * z + 8, width: W * z }}>
+          <div key={sl.id} className="slide-header" style={{ left: cz(frame.x + i * W), top: cz(frame.y + frame.h, 8), width: cz(W) }}>
             <Tooltip label={`Double-click to zoom to this ${unit}`} delay={900}>
               <span
                 className="slide-label"
@@ -569,14 +585,14 @@ const BoardChrome = memo(function BoardChrome({
       {addSection && !finished && (
         <button
           className="add-section"
-          style={{ left, top: top + frame.h * z + 12, width: frame.w * z }}
+          style={{ left, top: cz(frame.y + frame.h, 12), width: cz(frame.w) }}
           onClick={() => {
             activate();
             window.dispatchEvent(new Event('spread:sections'));
           }}
         >
           <IconPlus size={ICON_DENSE} />
-          {frame.w * z >= 120 && 'Add section'}
+          {sectionLabel && 'Add section'}
         </button>
       )}
       {!isEmail && !finished && (
@@ -584,7 +600,7 @@ const BoardChrome = memo(function BoardChrome({
           <button
             className="add-slide"
             aria-label={`Add ${unit}`}
-            style={{ left: left + frame.w * z + 16, top, height: frame.h * z }}
+            style={{ left: cz(frame.x + frame.w, 16), top: cz(frame.y), height: cz(frame.h) }}
             onClick={() => {
               activate();
               s().insertSlide(s().doc.slides.length - 1);

@@ -25,7 +25,7 @@ import {
   serializeProjectData,
   writeProjectFile,
 } from './project';
-import { assetsListedIn, setHeldElsewhere, sweepRetiredAssets, useStore } from './store';
+import { assetsListedIn, setHeldElsewhere, sweepRetiredAssets, userDoneTyping, useStore } from './store';
 import { collectAssetIds, deepClone, makeDoc, makeDocumentBoard, makeEmailBoard, makeProject, uid, walk } from './tree';
 import { adoptTokens, carriedBy, type CarriedTokens } from './tokens';
 import type { AssetMeta, BoardKind, Doc, Project } from './types';
@@ -168,7 +168,23 @@ export function noteSaved() {
   const s = useStore.getState();
   if (!s.filePath) return;
   patchRecord(s.filePath, { ...describe(s.project), updatedAt: Date.now() });
-  if (Date.now() - thumbAt > 15_000) void captureThumb();
+  if (Date.now() - thumbAt > 15_000) thumbSoon();
+}
+
+let thumbTimer: ReturnType<typeof setTimeout> | null = null;
+/** Takes the card's picture once the user pauses: rendering a slide can cost a frame or two. */
+function thumbSoon() {
+  if (thumbTimer) return;
+  const path = useStore.getState().filePath;
+  const wait = () => {
+    thumbTimer = null;
+    const s = useStore.getState();
+    // Another project is open now, or closing took the picture already.
+    if (s.filePath !== path || Date.now() - thumbAt <= 15_000) return;
+    if (s.editingTextId || s.croppingId) thumbTimer = setTimeout(wait, 2000);
+    else void captureThumb();
+  };
+  thumbTimer = setTimeout(wait, 0);
 }
 
 /** Paths being read right now, so overlapping refreshes don't read a file twice. */
@@ -1037,6 +1053,7 @@ export async function focusForClaude(project: string | null, readOnly: boolean) 
   if (!native) return;
   const path = claudePath(project);
   if (path && useWorkspace.getState().projects.some((p) => p.path === path) && useStore.getState().filePath !== path) {
+    await userDoneTyping();
     await switchTo(path);
     useStore.getState().toast(`Claude is working in ${fileName(path)}`);
   }

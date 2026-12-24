@@ -5,7 +5,8 @@ import { useStore, useLayout, stripWidth, currentLayout, boardFrames, activeOrig
 import type { Box, Doc, FrameNode, SceneNode, Tool } from '../types';
 import { cloneWithNewIds, findNode, findParent, locate, makeFrame, makeImage, makeShape, makeText, pathTo, walk } from '../tree';
 import { getLayout, inAutoLayout, type LayoutMap } from '../layout';
-import { absoluteBoxes, canvasRefs, clamp, ZOOM_MAX, ZOOM_MIN, ZOOM_STEPS } from '../render';
+import { absoluteBoxes, canvasRefs, clamp, cropGeometry, ZOOM_MAX, ZOOM_MIN, ZOOM_STEPS } from '../render';
+import { hasEffects } from '../effects';
 import { SceneNodes, type RenderState } from './NodeView';
 import TextEditor from './TextEditor';
 import SlideHeaders, { nearBoardKey } from './SlideHeaders';
@@ -28,7 +29,7 @@ import {
   toVirtual,
   type CropInfo,
 } from './CropOverlay';
-import { filesFromDataTransfer, PRIORITY, setViewWants, subscribeAssets } from '../assets';
+import { filesFromDataTransfer, getAsset, PRIORITY, setViewWants, subscribeAssets, THUMB_MAX } from '../assets';
 import { emailTextDefaults } from '../email/templates';
 import { importFiles, placeAssets } from '../importer';
 import { Floating } from '../ui/Floating';
@@ -233,6 +234,8 @@ export default function Canvas() {
   // Outline rects are built only for boards near the view. The key changes when that set does, not on every pan frame.
   const outlineKey = useStore((s) => nearBoardKey(s.project, s.view, size));
   const outlineIds = useMemo(() => new Set(outlineKey.split('|')), [outlineKey]);
+  // Zoom in half-doublings, rounded up: enough to know which pictures a thumbnail can stand in for.
+  const zoomStep = useStore((s) => Math.ceil(Math.log2(s.view.zoom) * 2) / 2);
 
   // Photos are decoded only for the rows near the view (the same set as the outlines and headers),
   // nearest row first. A row that leaves the set withdraws its requests, so a fast scroll through a
@@ -245,14 +248,20 @@ export default function Canvas() {
     const vh = (el?.clientHeight ?? size.h) / v.zoom;
     const view = { x: -v.panX / v.zoom, y: -v.panY / v.zoom, w: vw, h: vh };
     const frames = boardFrames(project);
+    const dev = 2 ** zoomStep * (window.devicePixelRatio || 1);
     const wants = new Map<string, number>();
     for (const b of project.boards) {
       if (!outlineIds.has(b.id)) continue;
       const p = rowPriority(frames.get(b.id), view);
-      for (const id of boardPhotoIds(b)) wants.set(id, Math.min(wants.get(id) ?? Infinity, p));
+      for (const [id, size] of boardPhotoSizes(b)) {
+        // Zoomed out to a contact sheet, the thumbnail has pixels to spare. (Close to its own size it
+        // would look softer than the preview.)
+        if (size * dev <= THUMB_MAX * 0.6 && getAsset(id)?.thumbBlob) continue;
+        wants.set(id, Math.min(wants.get(id) ?? Infinity, p));
+      }
     }
     setViewWants(wants);
-  }, [outlineIds, project, size]);
+  }, [outlineIds, project, size, zoomStep]);
   useEffect(() => () => setViewWants(new Map()), []);
   // A picture arrived (batched in assets.ts): redraw. Nodes read their source at draw time, so no React work.
   useEffect(() => subscribeAssets(() => stageRef.current?.batchDraw()), []);
@@ -1652,20 +1661,29 @@ export default function Canvas() {
   );
 }
 
-/** Photo asset ids a board draws (visible image layers at any depth, repeats included), cached per layer list. */
-const photoIdsCache = new WeakMap<SceneNode[], string[]>();
-function boardPhotoIds(b: Doc): string[] {
-  let ids = photoIdsCache.get(b.nodes);
-  if (!ids) {
-    const set = new Set<string>();
+/**
+ * The photos a board draws (visible image layers at any depth, repeats included) with how long the
+ * whole photo's longer side comes out in canvas px, crop included: Infinity when only the preview
+ * will do (an effect reads its pixels). Cached per layer list.
+ */
+const photoSizesCache = new WeakMap<SceneNode[], Map<string, number>>();
+function boardPhotoSizes(b: Doc): Map<string, number> {
+  let sizes = photoSizesCache.get(b.nodes);
+  if (!sizes) {
+    sizes = new Map();
+    const layout = getLayout(b.nodes, useStore.getState().fontsVersion);
     walk(b.nodes, (n) => {
       if (!n.visible) return false;
-      if (n.type === 'image' && n.assetId) set.add(n.assetId);
+      if (n.type !== 'image' || !n.assetId) return;
+      const meta = getAsset(n.assetId)?.meta;
+      const box = layout.get(n.id);
+      const known = meta && meta.width > 0 && meta.height > 0 && box && !hasEffects(n);
+      const long = known ? cropGeometry(n, box.w, box.h, meta.width, meta.height).k * Math.max(meta.width, meta.height) : Infinity;
+      sizes!.set(n.assetId, Math.max(sizes!.get(n.assetId) ?? 0, long));
     });
-    ids = [...set];
-    photoIdsCache.set(b.nodes, ids);
+    photoSizesCache.set(b.nodes, sizes);
   }
-  return ids;
+  return sizes;
 }
 
 /** Decode priority of a row: 0 inside the viewport, else PRIORITY.near plus its distance in viewports. */
