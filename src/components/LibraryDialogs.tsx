@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { useBrands } from '../brand';
 import { overlayFromLibrary } from '../overlay';
-import { createFromTemplate, deleteLibraryItem, insertSavedSection, saveReference, saveTemplate, useLibrary, type ReferenceMeta, type Saved, type TemplateMeta } from '../library';
+import { createFromTemplate, deleteLibraryItem, insertSavedSection, saveReference, saveTemplate, useLibrary, type ReferenceMeta, type Saved } from '../library';
 import { native } from '../platform';
 import { useStore } from '../store';
 import type { BoardKind } from '../types';
-import { fileName, kindLabel, openInTab, useWorkspace } from '../workspace';
+import { findOriginal, startFromReference } from '../doneShelf';
+import { kindLabel, openInTab } from '../workspace';
 import { Button, EmptyState, IconButton, Modal, Segmented } from '../ui/controls';
 import { IconArrowLeft, IconBookmark, IconFolder, IconImage, IconSearch, IconTrash } from '../ui/icons';
 import './library.css';
@@ -177,7 +178,7 @@ function Shot({ path, alt }: { path: string; alt: string }) {
   );
 }
 
-// ---------- references ----------
+// ---------- the Done shelf ----------
 
 type Ref = Saved<ReferenceMeta>;
 type KindFilter = 'all' | BoardKind;
@@ -188,7 +189,7 @@ const KIND_CHIPS: { value: KindFilter; label: string }[] = [
   { value: 'document', label: kindLabel('document') },
 ];
 
-/** When a reference was finished, else when it was saved (older ones: the file's own time). */
+/** When a design was marked done, else when it was saved (older ones: the file's own time). */
 const refDate = (r: Ref) => r.finishedAt ?? r.createdAt ?? r.savedAt ?? 0;
 const monthOf = (at: number) =>
   at
@@ -217,25 +218,27 @@ const fromProject = (r: Ref) => r.source?.projectName ?? r.project ?? '';
 const coverOf = (r: Ref) => (r.boardKind === 'email' ? r.images[0] : (r.images[1] ?? r.images[0]));
 /** The preview's pictures: every slide render, or the whole strip for an email and for single slides. */
 const shotsOf = (r: Ref) => (r.boardKind === 'email' || r.images.length < 2 ? r.images.slice(0, 1) : r.images.slice(1));
-const NO_SOURCE = 'This reference was saved before sources were recorded.';
+const NO_SOURCE = 'This was saved before Spread kept track of the row it came from.';
+/** What makes it good. Older ones carry the row's own note here, which already has its own line. */
+export const whyOf = (r: Ref) => (r.why && r.why !== r.note ? r.why : '');
+
+/** Starts a new post from a done one, with any trouble as a toast. */
+export async function startNew(r: Ref): Promise<boolean> {
+  const { toast } = useStore.getState();
+  try {
+    const made = await startFromReference(r);
+    if (!made.photos) toast(`The row “${r.name}” came from is gone, so its photos are too. The layout is here with empty photo places.`);
+    return true;
+  } catch (e) {
+    toast(`Couldn't start from it: ${(e as Error).message}`, 'error');
+    return false;
+  }
+}
 
 function matches(r: Ref, words: string[]) {
   if (!words.length) return true;
   const hay = [r.name, r.why, r.note, fromProject(r), r.project, monthOf(refDate(r)), kindLabel(r.boardKind)].filter(Boolean).join(' ').toLowerCase();
   return words.every((w) => hay.includes(w));
-}
-
-/** Finds the project file a reference came from, among the projects Home lists. */
-function findSourceProject(name: string, boardId: string) {
-  const all = useWorkspace.getState().projects.filter((p) => !p.missing);
-  let same = all.filter((p) => fileName(p.path) === name);
-  if (!same.length) same = all.filter((p) => fileName(p.path).toLowerCase() === name.toLowerCase());
-  if (!same.length) return null;
-  const s = useStore.getState();
-  // The open project is the one place a row can be checked for free.
-  const open = same.find((p) => p.path === s.filePath);
-  if (open && s.project.boards.some((b) => b.id === boardId)) return open;
-  return [...same].sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0))[0];
 }
 
 function ReferencePreview({ r, onBack }: { r: Ref; onBack: () => void }) {
@@ -257,7 +260,7 @@ function ReferencePreview({ r, onBack }: { r: Ref; onBack: () => void }) {
         </div>
         <div className="lib-info">
           <section>
-            <span className="lib-label">Finished</span>
+            <span className="lib-label">{r.finishedAt ? 'Done' : 'Saved'}</span>
             <span className="lib-fact">{longDate(refDate(r))}</span>
           </section>
           <section>
@@ -270,17 +273,18 @@ function ReferencePreview({ r, onBack }: { r: Ref; onBack: () => void }) {
               {kindLabel(r.boardKind)} · {r.size}
             </span>
           </section>
-          <section>
-            <span className="lib-label">Why it works</span>
-            <p>{r.why || 'No reason saved.'}</p>
-          </section>
+          {whyOf(r) && (
+            <section>
+              <span className="lib-label">Why it works</span>
+              <p>{whyOf(r)}</p>
+            </section>
+          )}
           {r.note && (
             <section>
               <span className="lib-label">Note</span>
               <p>{r.note}</p>
             </section>
           )}
-          {!r.source && <span className="hint">{NO_SOURCE}</span>}
         </div>
       </div>
     </div>
@@ -294,6 +298,8 @@ function ReferenceGallery({
   kind,
   setKind,
   setOpenId,
+  onStart,
+  busy,
 }: {
   refs: Ref[];
   query: string;
@@ -301,6 +307,8 @@ function ReferenceGallery({
   kind: KindFilter;
   setKind: (k: KindFilter) => void;
   setOpenId: (id: string | null) => void;
+  onStart: (r: Ref) => void;
+  busy: boolean;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -347,8 +355,8 @@ function ReferenceGallery({
 
   if (refs.length === 0) {
     return (
-      <EmptyState icon={<IconBookmark size={28} weight="light" />} title="No references yet">
-        Finish a design, or open a board’s ⋯ menu and choose Save as reference. Then say why it works.
+      <EmptyState icon={<IconBookmark size={28} weight="light" />} title="Nothing done yet">
+        Export a whole post or email and it lands here, whichever project it's in. Then you can start the next one from it.
       </EmptyState>
     );
   }
@@ -360,8 +368,8 @@ function ReferenceGallery({
           <input
             autoFocus
             value={query}
-            aria-label="Search references"
-            placeholder="Search name, why, project or month"
+            aria-label="Search done work"
+            placeholder="Search name, project or month"
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') {
@@ -379,7 +387,7 @@ function ReferenceGallery({
           ))}
         </div>
         <span className="lib-count" aria-live="polite">
-          {shown.length === refs.length ? `${refs.length} reference${refs.length === 1 ? '' : 's'}` : `${shown.length} of ${refs.length}`}
+          {shown.length === refs.length ? `${refs.length} design${refs.length === 1 ? '' : 's'}` : `${shown.length} of ${refs.length}`}
         </span>
       </div>
       <div className="lib-scroll" ref={scroller} onKeyDown={onKeyDown}>
@@ -406,8 +414,8 @@ function ReferenceGallery({
               <h3 className="lib-month">{g.month}</h3>
               <div className="lib-tiles">
                 {g.items.map((r) => (
+                  <div key={r.id} className="lib-ref-cell">
                   <button
-                    key={r.id}
                     type="button"
                     className={`lib-ref${focusId === r.id ? ' on' : ''}`}
                     data-ref-id={r.id}
@@ -422,9 +430,15 @@ function ReferenceGallery({
                         {shortDate(refDate(r))}
                         {fromProject(r) ? ` · ${fromProject(r)}` : ''}
                       </span>
-                      {r.why && <span className="lib-why">{r.why}</span>}
+                      {whyOf(r) && <span className="lib-why">{whyOf(r)}</span>}
                     </span>
                   </button>
+                  {native && (
+                    <Button className="lib-ref-start" disabled={busy} onClick={() => onStart(r)} title="Start a new post from this, in the open project">
+                      Start from this
+                    </Button>
+                  )}
+                  </div>
                 ))}
               </div>
             </section>
@@ -437,7 +451,7 @@ function ReferenceGallery({
 
 export function LibraryDialog() {
   const close = () => useStore.getState().set({ modal: null });
-  const [tab, setTab] = useState<'templates' | 'references'>('templates');
+  const [tab, setTab] = useState<'templates' | 'references'>('references');
   const { templates, references } = useLibrary();
   const onEmail = useStore((s) => s.doc.kind === 'email');
   const brands = useBrands((s) => s.brands);
@@ -525,25 +539,16 @@ export function LibraryDialog() {
   };
 
   const openOriginal = async (r: Ref) => {
-    const src = r.source;
-    if (!src) return;
+    if (!r.source) return;
     const toast = useStore.getState().toast;
-    const target = findSourceProject(src.projectName, src.boardId);
-    if (!target) {
-      toast(`Couldn't find the project “${src.projectName}”. It may have been renamed or moved to the Trash.`, 'error');
-      return;
-    }
     setBusy(true);
     try {
-      if (useStore.getState().filePath !== target.path && !(await openInTab(target.path))) return; // the switch says why it failed
-      const s = useStore.getState();
-      if (!s.project.boards.some((b) => b.id === src.boardId)) {
-        toast(`“${src.projectName}” is open, but the row this came from is gone.`, 'error');
-        return;
-      }
-      s.setActiveBoard(src.boardId);
+      const at = await findOriginal(r);
+      if (!at) return void toast(`Couldn't find the row this came from. Its project (“${r.source.projectName}”) may be in the Trash.`, 'error');
+      if (useStore.getState().filePath !== at.path && !(await openInTab(at.path))) return; // the switch says why it failed
+      useStore.getState().setActiveBoard(at.boardId);
       close();
-      requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('spread:fit', { detail: 'row' })));
+      requestAnimationFrame(() => window.dispatchEvent(new Event('spread:fit')));
     } catch (e) {
       toast(`Couldn't open the original: ${(e as Error).message}`, 'error');
     } finally {
@@ -551,27 +556,31 @@ export function LibraryDialog() {
     }
   };
 
+  const start = async (r: Ref) => {
+    setBusy(true);
+    if (await startNew(r)) close();
+    setBusy(false);
+  };
+
   const footer = preview ? (
     <>
       {native && (
-        <Button onClick={() => void native!.reveal(preview.dir)} title="Show this reference's folder in Finder">
+        <Button onClick={() => void native!.reveal(preview.dir)} title="Show its folder in Finder">
           <IconFolder size={14} /> Show in Finder
         </Button>
       )}
-      <Button onClick={() => void remove('references', preview.id, preview.name)} title="Move this reference to the Trash">
+      <Button onClick={() => void remove('references', preview.id, preview.name)} title="Take it off the shelf. The row stays in its project.">
         <IconTrash size={14} /> Move to Trash
       </Button>
       <span style={{ flex: 1 }} />
-      <Button primary={!preview.source} disabled={busy} onClick={() => void useAsOverlay(preview)} title="Show it over the active row, to compare">
+      <Button disabled={busy} onClick={() => void useAsOverlay(preview)} title="Show it over the active row, to compare">
         Use as overlay
       </Button>
-      <Button
-        primary={!!preview.source}
-        disabled={busy || !preview.source}
-        onClick={() => void openOriginal(preview)}
-        title={preview.source ? 'Open the row this came from' : NO_SOURCE}
-      >
+      <Button disabled={busy || !preview.source} onClick={() => void openOriginal(preview)} title={preview.source ? 'Open the row this came from' : NO_SOURCE}>
         Open the original
+      </Button>
+      <Button primary disabled={busy} onClick={() => void start(preview)} title="Makes a new row in the open project. This one stays as it is.">
+        {busy ? 'One moment…' : 'Start a new post from this'}
       </Button>
     </>
   ) : undefined;
@@ -587,11 +596,8 @@ export function LibraryDialog() {
               setOpenId(null);
             }}
             options={[
+              { value: 'references', label: `Done (${references.length})` },
               { value: 'templates', label: `Templates (${templates.length})` },
-              {
-                value: 'references',
-                label: `References (${references.length})`,
-              },
             ]}
           />
         )}
@@ -599,7 +605,7 @@ export function LibraryDialog() {
           preview ? (
             <ReferencePreview r={preview} onBack={() => setOpenId(null)} />
           ) : (
-            <ReferenceGallery refs={references} query={query} setQuery={setQuery} kind={kind} setKind={setKind} setOpenId={setOpenId} />
+            <ReferenceGallery refs={references} query={query} setQuery={setQuery} kind={kind} setKind={setKind} setOpenId={setOpenId} onStart={(r) => void start(r)} busy={busy} />
           )
         ) : templates.length === 0 ? (
           <EmptyState icon={<IconBookmark size={28} weight="light" />} title="No templates yet">

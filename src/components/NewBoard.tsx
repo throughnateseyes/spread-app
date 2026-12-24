@@ -7,9 +7,9 @@ import { Tooltip } from '../ui/Tooltip';
 import { IconCopy, IconEmail, IconPlus } from '../ui/icons';
 import { EMAIL_SECTIONS, EMAIL_TEMPLATES } from '../email/templates';
 import { createEmailBoard, emailRootOf, insertEmailSection } from '../email/boards';
-import { createFromTemplate, finishedDate, insertSavedSection, useLibrary } from '../library';
+import { createFromTemplate, doneDate, insertSavedSection, useLibrary } from '../library';
 import { consumeStarter } from '../workspace';
-import { LibraryThumb } from './LibraryDialogs';
+import { LibraryThumb, startNew } from './LibraryDialogs';
 import './library.css';
 import './newboard.css';
 
@@ -165,34 +165,8 @@ function KindArt({ kind }: { kind: BoardKind }) {
   );
 }
 
-/** Earlier finished rows offered as a start: the newest dozen, or every match for a search. */
-const LIKE_MAX = 12;
-
-/**
- * "Like an earlier row": a copy of a finished row as a new, open row named "<name> (new)", through
- * the store's duplicate. It lands where new rows land (below the active row), in one undo step.
- */
-function duplicateFinished(srcId: string) {
-  const s = useStore.getState();
-  const src = s.project.boards.find((b) => b.id === srcId);
-  if (!src?.finished) return;
-  const anchor = s.project.activeBoardId;
-  const id = s.duplicateBoard(src.id, `${src.name} (new)`, `Based on ${src.name} (finished ${finishedDate(src.finished.at)})`);
-  if (!id) return;
-  const made = useStore.getState().project;
-  const from = made.boards.findIndex((b) => b.id === id);
-  const to = made.boards.findIndex((b) => b.id === anchor) + 1;
-  if (anchor !== src.id && from >= 0 && to > 0 && from !== to) {
-    useStore.getState().changeProject((p) => {
-      const [b] = p.boards.splice(from, 1);
-      p.boards.splice(to > from ? to - 1 : to, 0, b);
-    });
-    // The move is part of the same new row: one undo step.
-    const after = useStore.getState();
-    if (after.project !== made && after.past[after.past.length - 1] === made) useStore.setState({ past: after.past.slice(0, -1) });
-  }
-  requestAnimationFrame(() => window.dispatchEvent(new Event('spread:fit')));
-}
+/** Done posts offered as a start: the newest few, or every match for a search. */
+const LIKE_MAX = 8;
 
 export function NewBoardDialog() {
   const close = () => useStore.getState().set({ modal: null });
@@ -208,16 +182,17 @@ export function NewBoardDialog() {
   const brandId = useStore((s) => s.project.brandId ?? null);
   const [saved, setSaved] = useState<string | null>(null);
   const yours = useLibrary((l) => l.templates).filter((t) => t.scope === 'board' && t.boardKind === kind && (t.brandId === null || t.brandId === brandId));
-  const boards = useStore((s) => s.project.boards);
-  const finishedRows = useMemo(() => boards.filter((b) => b.finished).sort((a, b) => b.finished!.at - a.finished!.at), [boards]);
+  // Everything marked done, from every project (the Done shelf in the Library).
+  const shelf = useLibrary((l) => l.references);
+  const doneOnes = useMemo(() => shelf.filter((r) => r.boardKind === kind).sort((a, b) => (b.finishedAt ?? b.createdAt ?? 0) - (a.finishedAt ?? a.createdAt ?? 0)), [shelf, kind]);
   const [like, setLike] = useState<string | null>(null);
   const [likeQ, setLikeQ] = useState('');
+  const [busy, setBusy] = useState(false);
   const likeShown = useMemo(() => {
     const words = likeQ.toLowerCase().split(/\s+/).filter(Boolean);
-    const hits = words.length ? finishedRows.filter((b) => words.every((w) => b.name.toLowerCase().includes(w))) : finishedRows;
-    return hits.slice(0, LIKE_MAX);
-  }, [finishedRows, likeQ]);
-  const likeRow = like ? finishedRows.find((b) => b.id === like) ?? null : null;
+    return doneOnes.filter((r) => words.every((w) => `${r.name} ${r.source?.projectName ?? ''}`.toLowerCase().includes(w))).slice(0, LIKE_MAX);
+  }, [doneOnes, likeQ]);
+  const likeRow = like ? doneOnes.find((r) => r.id === like) ?? null : null;
   const pickKind = (k: typeof kind) => {
     setKind(k);
     setSaved(null);
@@ -228,19 +203,22 @@ export function NewBoardDialog() {
     setLike(null);
   };
   const pickLike = (id: string) => {
-    if (like === id) return setLike(null);
-    const b = finishedRows.find((x) => x.id === id);
-    if (b) setKind(b.kind ?? 'carousel');
     setSaved(null);
-    setLike(id);
+    setLike(like === id ? null : id);
   };
 
   const create = (savedId = saved, likeId = like) => {
     const s = useStore.getState();
     if (likeId) {
-      duplicateFinished(likeId);
-      consumeStarter();
-      close();
+      const r = doneOnes.find((x) => x.id === likeId);
+      if (!r || busy) return;
+      setBusy(true);
+      void startNew(r).then((ok) => {
+        setBusy(false);
+        if (!ok) return;
+        consumeStarter();
+        close();
+      });
       return;
     }
     if (savedId) {
@@ -281,7 +259,7 @@ export function NewBoardDialog() {
         <>
           <Button onClick={close}>Cancel</Button>
           <Button primary onClick={() => create()}>
-            {likeRow ? 'Create copy' : `Create ${kind === 'email' ? 'email' : kind === 'document' ? 'pages' : 'carousel'}`}
+            {busy ? 'One moment…' : likeRow ? 'Start from this' : `Create ${kind === 'email' ? 'email' : kind === 'document' ? 'pages' : 'carousel'}`}
           </Button>
         </>
       }
@@ -307,7 +285,6 @@ export function NewBoardDialog() {
               </button>
             ))}
           </div>
-          {!saved && !like && kind !== 'email' && <div className="em-label nb-group">Or start fresh</div>}
           {saved && (
             <p className="hint">
               Starts from your template{traySel ? `, with your ${traySel} selected photo${traySel > 1 ? 's' : ''} swapped in` : ' with its own photos (select photos in the tray to swap them in)'}.
@@ -315,24 +292,29 @@ export function NewBoardDialog() {
           )}
         </>
       )}
-      {finishedRows.length > 0 && (
+      {doneOnes.length > 0 && (
         <>
-          <div className="em-label nb-group">Like an earlier row</div>
-          {finishedRows.length > LIKE_MAX && (
-            <input className="nb-like-search" type="search" value={likeQ} placeholder="Search finished rows" aria-label="Search finished rows" spellCheck={false} onChange={(e) => setLikeQ(e.target.value)} />
+          <div className="em-label nb-group">Start from a {kind === 'email' ? 'done email' : kind === 'document' ? 'done page' : 'done post'}</div>
+          {doneOnes.length > LIKE_MAX && (
+            <input className="nb-like-search" type="search" value={likeQ} placeholder="Search done work" aria-label="Search done work" spellCheck={false} onChange={(e) => setLikeQ(e.target.value)} />
           )}
-          <div className="nb-like" role="radiogroup" aria-label="Finished rows to start from">
-            {likeShown.map((b) => (
-              <button key={b.id} role="radio" aria-checked={like === b.id} className={`nb-like-row ${like === b.id ? 'on' : ''}`} onClick={() => pickLike(b.id)} onDoubleClick={() => create(null, b.id)}>
-                <strong>{b.name}</strong>
-                <span>Finished {finishedDate(b.finished!.at)}</span>
+          <div className="nb-done" role="radiogroup" aria-label="Done work to start from">
+            {likeShown.map((r) => (
+              <button key={r.id} role="radio" aria-checked={like === r.id} className={`nb-card ${like === r.id ? 'on' : ''}`} onClick={() => pickLike(r.id)} onDoubleClick={() => create(null, r.id)}>
+                <LibraryThumb path={r.images.length ? `${r.dir}/${kind === 'email' ? r.images[0] : (r.images[1] ?? r.images[0])}` : undefined} />
+                <strong>{r.name}</strong>
+                <span>
+                  {doneDate(r.finishedAt ?? r.createdAt ?? 0)}
+                  {r.source ? ` · ${r.source.projectName}` : ''}
+                </span>
               </button>
             ))}
-            {!likeShown.length && <p className="hint">No finished row called "{likeQ}".</p>}
+            {!likeShown.length && <p className="hint">Nothing done is called "{likeQ}".</p>}
           </div>
-          {likeRow && <p className="hint">Copies {likeRow.name} as a new open row, "{likeRow.name} (new)". The finished row stays as it is.</p>}
+          {likeRow && <p className="hint">Makes a new row from {likeRow.name}. The done one stays as it is.</p>}
         </>
       )}
+      {(yours.length > 0 || doneOnes.length > 0) && !saved && !like && kind !== 'email' && <div className="em-label nb-group">Or start fresh</div>}
       {likeRow ? null : kind === 'document' && !saved && (
         <>
           <div className="grid2">

@@ -32,7 +32,7 @@ export interface TemplateMeta extends LibraryMeta {
 export interface ReferenceMeta extends LibraryMeta {
   boardKind: BoardKind;
   brandId: string | null;
-  /** What makes it good, in the user's words. */
+  /** What makes it good, in the user's words. Empty when they haven't said. */
   why: string;
   /** The board's own note (its concept) when it was saved. */
   note?: string;
@@ -40,9 +40,9 @@ export interface ReferenceMeta extends LibraryMeta {
   size: string;
   /** Render files in the reference's folder: the whole board first, then single slides. */
   images: string[];
-  /** Saved by finishing a row: when, and which row (finishing it again overwrites this reference). */
+  /** Saved when its row was marked done: when, and which row (done again, it overwrites this reference). */
   finishedAt?: number;
-  source?: { projectName: string; boardId: string };
+  source?: { projectName: string; boardId: string; path?: string };
   /** When the item's meta was last written (the library list adds it): the date for older references. */
   savedAt?: number;
 }
@@ -265,7 +265,7 @@ export async function saveReference(opts: { boardId?: string; name?: string; why
     project: projectName,
     size: `${board.slideWidth}×${board.kind === 'email' ? 'auto' : board.slideHeight}${units}, ${board.slides.length} ${board.kind === 'document' ? 'page' : board.kind === 'email' ? 'email' : 'slide'}${board.slides.length > 1 ? 's' : ''}`,
     images,
-    ...(opts.finishedAt ? { finishedAt: opts.finishedAt, source: { projectName: projectName ?? s.project.name, boardId: board.id } } : {}),
+    ...(opts.finishedAt ? { finishedAt: opts.finishedAt, source: { projectName: projectName ?? s.project.name, boardId: board.id, ...(s.filePath ? { path: s.filePath } : {}) } } : {}),
   };
   const saved = await n.librarySave({ kind: 'references', meta, files });
   useLibrary.setState((st) => ({ references: [saved, ...st.references.filter((x) => x.id !== saved.id)] }));
@@ -298,7 +298,8 @@ export function libraryForClaude(filter: { boardKind?: BoardKind } = {}) {
       name: r.name,
       boardKind: r.boardKind,
       brandId: r.brandId,
-      why: r.why,
+      // Older ones carry the row's own note here, which says what it tried, not why it works.
+      why: r.why && r.why !== r.note ? r.why : null,
       note: r.note ?? null,
       ...(r.finishedAt ? { finishedAt: new Date(r.finishedAt).toISOString().slice(0, 10), fromProject: r.source?.projectName ?? r.project ?? null } : {}),
       size: r.size,
@@ -309,29 +310,36 @@ export function libraryForClaude(filter: { boardKind?: BoardKind } = {}) {
   };
 }
 
-// ---------- finished rows ----------
+// ---------- done rows ----------
+// Exporting a whole post, page set or email marks its row done (`finished` on the board): that keeps
+// one reference in the library, measures it for the user's taste, and guards its design from Claude
+// and bulk changes. The user's next edit to it opens it again (store.ts).
 
-/** "Nov 30": how a finished row's date reads in its header and banner. */
-export const finishedDate = (at: number) => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+/** "Nov 30": how a done row's date reads. */
+export const doneDate = (at: number) => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-/** The reference a row saved when it was last finished, if the library still has it. */
+/** The reference a row saved when it was last done, if the library still has it. */
 function referenceOf(board: { id: string; finished?: { referenceId?: string } }) {
   const refs = useLibrary.getState().references;
   const id = board.finished?.referenceId;
-  // After a Reopen the stamp is gone, so fall back to the reference this row in this project saved.
+  // Opened again, the stamp is gone, so fall back to the reference this row in this project saved.
   // The project has to match too: a copy in another project keeps the row's id but is its own work.
   const s = useStore.getState();
   const here = s.filePath?.split(/[\\/]/).pop()?.replace(/\.spread$/i, '') ?? s.project.name;
-  return (id && refs.find((r) => r.id === id)) || refs.find((r) => r.source?.boardId === board.id && r.source.projectName === here) || null;
+  return (
+    (id && refs.find((r) => r.id === id)) ||
+    refs.find((r) => r.source?.boardId === board.id && (r.source.path && s.filePath ? r.source.path === s.filePath : r.source.projectName === here)) ||
+    null
+  );
 }
 
-/** Takes the finished stamp off a row (one undo step). Its verdict stays picked, unless `verdict` puts back an earlier one. */
-export function reopenBoard(boardId: string, verdict?: Pick<Doc, 'status' | 'statusReason'>) {
+/** Takes the done stamp off a row (one undo step). `verdict` puts back the one it had before. */
+export function markNotDone(boardId: string, verdict?: Pick<Doc, 'status' | 'statusReason'>) {
   useStore.getState().changeProject((p) => {
     const b = p.boards.find((x) => x.id === boardId);
     if (!b?.finished) return;
     delete b.finished;
-    if (verdict && b.status === 'picked') {
+    if (verdict) {
       b.status = verdict.status ?? null;
       b.statusReason = verdict.statusReason ?? null;
     }
@@ -339,15 +347,16 @@ export function reopenBoard(boardId: string, verdict?: Pick<Doc, 'status' | 'sta
 }
 
 /**
- * Finishes a row: locks its design, picks it, and saves it to the library as a reference (one
- * reference per row: finishing it again overwrites it). The row changes in one undo step; the
- * toast's Undo reopens it. Returns the reference id, or why the reference couldn't be saved.
+ * Marks a row done and saves it to the library as a reference (one per row: done again, it overwrites
+ * the last one). The row changes in one undo step, and the toast's Undo takes it all back. `exported`
+ * is what the toast says happened first ("Exported 10 files"). Returns the reference id, or why it
+ * couldn't be saved.
  */
-export async function finishBoard(boardId: string, why?: string): Promise<{ referenceId: string | null; error?: string }> {
+export async function markDone(boardId: string, opts: { why?: string; exported?: string } = {}): Promise<{ referenceId: string | null; error?: string }> {
   const s = useStore.getState();
   const board = s.project.boards.find((b) => b.id === boardId);
   if (!board) throw new Error(`Unknown boardId "${boardId}"`);
-  const reason = why?.trim() || undefined;
+  const why = opts.why?.trim() || undefined;
   const at = Date.now();
   const existing = native ? referenceOf(board) : null;
   const referenceId = native ? existing?.id ?? newId(board.name) : undefined;
@@ -355,27 +364,69 @@ export async function finishBoard(boardId: string, why?: string): Promise<{ refe
   s.changeProject((p) => {
     const b = p.boards.find((x) => x.id === boardId);
     if (!b) return;
-    b.finished = { at, ...(reason ? { why: reason } : {}), ...(referenceId ? { referenceId } : {}) };
-    if (b.status !== 'picked') {
-      b.status = 'picked';
-      // A reason belongs to the verdict it explains.
+    b.finished = { at, ...(why ? { why } : {}), ...(referenceId ? { referenceId } : {}) };
+    // Work that went out isn't set aside any more.
+    if (b.status === 'rejected') {
+      b.status = null;
       b.statusReason = null;
     }
   });
   let error: string | undefined;
+  let saving = true;
+  let undone = false;
+  // A reference this made goes too (to the Trash); one that was there before stays.
+  const forget = () => {
+    if (!existing && referenceId && !error) void deleteLibraryItem('references', referenceId).catch(() => {});
+  };
+  s.toast(opts.exported ? `${opts.exported} · Marked done` : 'Marked done', 'success', {
+    action: {
+      label: 'Undo',
+      run: () => {
+        undone = true;
+        markNotDone(boardId, verdict);
+        if (!saving) forget();
+      },
+    },
+  });
   if (native && referenceId) {
     try {
-      await saveReference({ boardId, id: referenceId, why: reason || board.note?.trim() || board.name, finishedAt: at });
+      await saveReference({ boardId, id: referenceId, why: why ?? '', finishedAt: at });
     } catch (e) {
       error = (e as Error).message ?? String(e);
     }
   }
-  const undo = () => {
-    reopenBoard(boardId, verdict);
-    // A reference this finish made goes too (to the Trash); one that was there before stays.
-    if (!existing && referenceId && !error) void deleteLibraryItem('references', referenceId).catch(() => {});
-  };
-  if (error) useStore.getState().toast(`Finished, but the library reference wasn't saved: ${error}`, 'error', { action: { label: 'Undo', run: undo } });
-  else useStore.getState().toast(native ? 'Finished: saved to your library' : 'Finished', 'success', { action: { label: 'Undo', run: undo } });
+  saving = false;
+  if (undone) forget();
+  else if (error) useStore.getState().toast(`Marked done, but it wasn't added to your library: ${error}`, 'error');
   return { referenceId: error ? null : (referenceId ?? null), ...(error ? { error } : {}) };
+}
+
+/** After an export the user made: marks the row done when it was the whole piece, and says what was exported. */
+export function noteExport(boardId: string, exported: string, whole: boolean) {
+  const b = useStore.getState().project.boards.find((x) => x.id === boardId);
+  if (whole && b && !b.finished) void markDone(boardId, { exported });
+  else useStore.getState().toast(exported, 'success');
+}
+
+const whyTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** What works about a done row, in the user's words. The library copy follows once they stop choosing. */
+export function setDoneWhy(boardId: string, why: string | null) {
+  const s = useStore.getState();
+  const b = s.project.boards.find((x) => x.id === boardId);
+  if (!b?.finished) return;
+  const { why: _was, ...rest } = b.finished;
+  s.updateBoard(boardId, { finished: why ? { ...rest, why } : rest });
+  clearTimeout(whyTimers.get(boardId));
+  const path = s.filePath;
+  whyTimers.set(
+    boardId,
+    setTimeout(() => {
+      whyTimers.delete(boardId);
+      const now = useStore.getState();
+      const row = now.project.boards.find((x) => x.id === boardId);
+      if (now.filePath !== path || !row?.finished?.referenceId) return;
+      void saveReference({ boardId, id: row.finished.referenceId, why: row.finished.why ?? '', finishedAt: row.finished.at }).catch(() => {});
+    }, 1500),
+  );
 }

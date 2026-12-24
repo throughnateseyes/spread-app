@@ -5,7 +5,7 @@ import { EFFECT_LIBRARY, EFFECTS, makeEffect, renderStack, type LibraryLook, typ
 import type { ImageNode, PhotoEffect } from '../types';
 import { IconButton, Section, Slider } from '../ui/controls';
 import { Floating } from '../ui/Floating';
-import { IconEye, IconEyeOff, IconMinus, IconPlus, IconSwap } from '../ui/icons';
+import { IconEye, IconEyeOff, IconMinus, IconSwap } from '../ui/icons';
 import './effects.css';
 
 type Im = (fn: (n: ImageNode) => void, key?: string) => void;
@@ -272,11 +272,10 @@ function EffectRow({ e, i, n, open, onToggle, im, on }: { e: PhotoEffect; i: num
   );
 }
 
-/** Effects on the selected photos. Empty until you add one from the library. */
-export function EffectsSection({ sel, im }: { sel: ImageNode[]; im: Im }) {
+/** Effects on the selected photos. Nothing here until one is added; the Add button opens the library through `library`. */
+export function EffectsSection({ sel, im, library, setLibrary }: { sel: ImageNode[]; im: Im; library: { x: number; y: number } | null; setLibrary: (at: { x: number; y: number } | null) => void }) {
   const n = sel[0];
   const effects = n.effects ?? [];
-  const [library, setLibrary] = useState<{ x: number; y: number } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const { peek, on } = usePeek();
 
@@ -288,31 +287,18 @@ export function EffectsSection({ sel, im }: { sel: ImageNode[]; im: Im }) {
   };
 
   return (
-    <Section
-      title="Effects"
-      actions={
-        <IconButton
-          className="small"
-          title="Add effect"
-          onClick={(ev) => {
-            const r = ev.currentTarget.getBoundingClientRect();
-            const panel = ev.currentTarget.closest('.panel')?.getBoundingClientRect();
-            setLibrary(library ? null : { x: (panel?.left ?? r.left) - 8, y: r.top - 8 });
-          }}
-        >
-          <IconPlus size={D} />
-        </IconButton>
-      }
-    >
+    <>
       {effects.length > 0 && (
-        <div className="fx-list">
-          {effects.map((e, i) => (
-            <EffectRow key={e.id} e={e} i={i} n={n} open={openId === e.id} onToggle={() => setOpenId(openId === e.id ? null : e.id)} im={im} on={on} />
-          ))}
-        </div>
+        <Section title="Effects">
+          <div className="fx-list">
+            {effects.map((e, i) => (
+              <EffectRow key={e.id} e={e} i={i} n={n} open={openId === e.id} onToggle={() => setOpenId(openId === e.id ? null : e.id)} im={im} on={on} />
+            ))}
+          </div>
+        </Section>
       )}
       {library && <Library at={library} n={n} onPick={add} onClose={() => setLibrary(null)} />}
       {peek && <PeekCard peek={peek} />}
-    </Section>
+    </>
   );
 }

@@ -8,7 +8,7 @@ import { linkClashes, linkItems } from './email/linkmap';
 import { collectEmailImages } from './email/html';
 import { BODY_ROLES, computeLayout, getLayout, inferStacks, planUnits, type StackBox, type StackPlan, type UnitItem, type UnitPlan } from './layout';
 import { isOnScale, isSpaceRole, resolveSpace, roleOf, roleValue, scaleSteps, snapToScale, spaceUnit, type SpaceRole } from './scale';
-import { createFromTemplate, finishBoard, libraryForClaude, saveReference, saveTemplate, useLibrary } from './library';
+import { createFromTemplate, libraryForClaude, markDone, saveReference, saveTemplate, useLibrary } from './library';
 import { useStore, currentLayout, boardFrames, asClaude, fitVariations, handEditedIds, userDoneTyping, type BoardEditLog } from './store';
 import { collectLinks, nodeLink, setNodeLink, withTracking } from './links';
 import { cleanTag, cleanTags, cloneBoard, cloneWithNewIds, collectAssetIds, deepClone, findNode, findParent, locate, makeDoc, makeDocumentBoard, makeEmailBoard, makeFrame, makeImage, makeProject, makeShape, makeText, pathTo, uid, walk } from './tree';
@@ -783,7 +783,7 @@ function summary(detail: Detail = 'full') {
     boardId: d.id,
     kind: d.kind,
     note: d.note ?? null,
-    ...(d.finished ? { finished: { at: new Date(d.finished.at).toISOString(), why: d.finished.why ?? null, note: 'This row is finished and locked. Read it; to build on it, spread_duplicate_board and edit the copy. Links and send settings can still change: spread_update_nodes with only { id, link }, and spread_update_board caption / platform / imageUrls / phoneLayout.' } } : {}),
+    ...(d.finished ? { finished: { at: new Date(d.finished.at).toISOString(), why: d.finished.why ?? null, note: 'This row is done, so its design is locked for you. Read it; to build on it, spread_duplicate_board and edit the copy. Links and send settings can still change: spread_update_nodes with only { id, link }, and spread_update_board caption / platform / imageUrls / phoneLayout.' } } : {}),
     ...(d.caption ? { caption: d.caption } : {}),
     ...(d.listing ? { listing: { url: d.listing.url, address: d.listing.address, unit: d.listing.unit, price: d.listing.price, neighborhood: d.listing.neighborhood, readAt: new Date(d.listing.readAt).toISOString() } } : {}),
     ...rowsField(),
@@ -832,7 +832,7 @@ function brandBrief() {
   return { id: null, hint: `No brand: a personal project. Don't use any brand's fonts, colors or rules.${n ? ` (${n} brand${n > 1 ? 's' : ''} in the library; switch only if the user asks.)` : ''}` };
 }
 
-/** The verdict and dates every row listing carries. A finished row is locked: read it, never edit it. */
+/** The verdict and dates every row listing carries. A done row is locked: read it, never edit it. */
 function boardDates(b: Doc) {
   return {
     status: b.status ?? null,
@@ -885,7 +885,7 @@ function boardsSummary() {
 /**
  * The rows worth showing with a board result. Up to ALL_ROWS_UP_TO rows: all of them. Beyond that: the
  * active row, ROW_WINDOW neighbours either side, and rows whose status or finish changed since Claude's
- * last change (before Claude has changed anything this session: picked or finished rows among the 10
+ * last change (before Claude has changed anything this session: picked or done rows among the 10
  * newest), with boardCount and how to find the rest.
  */
 function rowsField() {
@@ -904,7 +904,7 @@ function rowsField() {
   return {
     boardCount: p.boards.length,
     boards: shown.map((i) => boardSummary(p.boards[i], i, p.activeBoardId, frames)),
-    boardsNote: `Showing ${shown.length} of ${p.boards.length} rows: the active row (${rowLetter(ai)}), ${ROW_WINDOW} either side, and ${changed ? 'rows whose status or finish changed since your last change' : 'picked or finished rows among the 10 newest'}. spread_list_boards { query, status, finished, kind, since, offset, limit } finds the rest.`,
+    boardsNote: `Showing ${shown.length} of ${p.boards.length} rows: the active row (${rowLetter(ai)}), ${ROW_WINDOW} either side, and ${changed ? 'rows whose status or finish changed since your last change' : 'picked or done rows among the 10 newest'}. spread_list_boards { query, status, finished, kind, since, offset, limit } finds the rest.`,
   };
 }
 
@@ -946,7 +946,7 @@ export function verdictChanges(): { verdict: Set<string>; edits: Set<string> } |
   return { verdict, edits };
 }
 
-/** Picked or finished rows among the 10 newest (by when they were made or finished). */
+/** Picked or done rows among the 10 newest (by when they were made or finished). */
 function recentVerdicts(): Set<string> {
   const boards = useStore.getState().project.boards;
   const when = (b: Doc, i: number) => Math.max(b.createdAt ?? 0, b.finished?.at ?? 0) || i;
@@ -1007,7 +1007,7 @@ function listBoards(p: Params) {
     if (since !== null && !((b.createdAt ?? 0) >= since || (b.finished?.at ?? 0) >= since)) return;
     hits.push(i);
   });
-  // Finished rows come newest first: "the last 5 finished" is the usual question.
+  // Done rows come newest first: "the last 5 finished" is the usual question.
   if (p.finished === true) hits.sort((a, b) => (proj.boards[b].finished?.at ?? 0) - (proj.boards[a].finished?.at ?? 0));
   const page = hits.slice(offset, offset + limit);
   return {
@@ -1583,8 +1583,8 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
     }
     if (Object.keys(patch).length) useStore.getState().updateBoard(id, patch);
     if (p.finished === true) {
-      // Same as the user's Finish button: locks the row, picks it, saves it to the library.
-      const r = await finishBoard(id, typeof p.why === 'string' ? p.why : undefined);
+      // The user said it's done. Claude's own exports never get here.
+      const r = await markDone(id, { why: typeof p.why === 'string' ? p.why : undefined });
       return { finished: true, referenceId: r.referenceId, ...(r.error ? { referenceError: r.error } : {}), ...rowsField() };
     }
     const row = useStore.getState().project.boards.find((x) => x.id === id)!;
@@ -1677,7 +1677,7 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
       others: { rows: proj.boards.length - shown.length, ...counts, ...(cut ? { changedNotListed: cut } : {}) },
       note: wanted
         ? 'The active row and the rows you asked for. all: true lists every row.'
-        : `The active row and ${changed ? 'every row whose status, finish, reason or hand edits changed since your last change' : 'rows with hand edits this session, and picked or finished rows among the 10 newest (no change of yours to compare against yet)'}. others counts the rest. Pass boardIds: [...] for particular rows, or all: true for every row.`,
+        : `The active row and ${changed ? 'every row whose status, finish, reason or hand edits changed since your last change' : 'rows with hand edits this session, and picked or done rows among the 10 newest (no change of yours to compare against yet)'}. others counts the rest. Pass boardIds: [...] for particular rows, or all: true for every row.`,
     };
   },
 
@@ -1770,7 +1770,7 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
     const b = s.doc;
     const url = typeof p.url === 'string' && p.url.trim() ? (parseListingLinks(p.url)[0] ?? p.url.trim()) : b.listing?.url;
     if (!url) throw new Error('Pass url: the listing page. (This row has no listing saved on it to read again.)');
-    if (p.fill && b.finished && !p.copy) throw new Error(`"${b.name}" is finished and locked. Pass copy: true to start the new post from it.`);
+    if (p.fill && b.finished && !p.copy) throw new Error(`"${b.name}" is done, so its design is locked. Pass copy: true to start the new post from it.`);
     const f = await readListingPage(url);
     const plan = planListing(b, f);
     const wantPhotos = p.photos ?? !(plan.same && b.listing);
@@ -2288,7 +2288,7 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
     } catch {
       // The canvas isn't ready (or the render failed): the rest of the check still stands.
     }
-    // Against what this user liked before (picked and finished rows of the same kind, any project).
+    // Against what this user liked before (picked and done rows of the same kind, any project).
     let taste: LintIssue[] = [];
     try {
       await loadTaste();
@@ -2413,7 +2413,7 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
     if (toId === from.id) throw new Error('fromBoardId and toBoardId are the same row.');
     const to = s.project.boards.find((b) => b.id === toId)!;
     if (to.kind !== 'carousel') throw new Error(`"${to.name}" isn't a carousel.`);
-    if (to.finished) throw new Error(`"${to.name}" is finished and locked. Duplicate it with spread_duplicate_board and use the copy. ${REOPEN_ONLY_USER}`);
+    if (to.finished) throw new Error(`"${to.name}" is done, so its design is locked. Duplicate it with spread_duplicate_board and use the copy. ${REOPEN_ONLY_USER}`);
     const done = swapCover(from.id, toId, parts, { edited: handEditedIds(toId), replaceEdited: p.replaceEdited === true });
     return { boardId: toId, ...done, ...rowsField() };
   },
@@ -2438,7 +2438,7 @@ const handlers: Record<string, (p: Params, caller?: string | null) => Promise<un
       const target = s.project.boards.find((b) => b.id === requireBoard(p.intoBoardId))!;
       const root = emailRootOf(target);
       if (!root) throw new Error(`Board ${target.id} "${target.name}" isn't an email with a root column.`);
-      if (target.finished) throw new Error(`"${target.name}" is finished and locked. Duplicate it and put the header in the copy.`);
+      if (target.finished) throw new Error(`"${target.name}" is done, so its design is locked. Duplicate it and put the header in the copy.`);
       const notes: string[] = [];
       const ideas = readIdea(src, layout);
       const idea = ideas[slides?.[0] ?? 0];
@@ -2729,16 +2729,16 @@ Object.assign(handlers, emailHandlers);
 // Listing cards filled from listing links (src/email/listingcards.ts).
 Object.assign(handlers, listingHandlers);
 
-// ---------- finished rows ----------
+// ---------- done rows ----------
 
-const REOPEN_ONLY_USER = 'Only the user can reopen a finished row.';
+const REOPEN_ONLY_USER = 'Only the user can open a done row again (they just edit it).';
 
 /** Methods that change the design of the board they act on (params.boardId, else the active board). */
 const DESIGN_WRITES = new Set(['add_nodes', 'fill_slides', 'swap_photos', 'update_nodes', 'delete_nodes', 'duplicate_nodes', 'wrap_nodes', 'repeat', 'arrange', 'set_document', 'add_email_section', 'fill_listing_cards', 'delete_board']);
-/** update_board params that are fine on a finished row. */
+/** update_board params that are fine on a done row. */
 const FINISHED_BOARD_OK = new Set(['boardId', 'name', 'note', 'tags', 'caption', 'finished', 'why', 'platform', 'imageUrls', 'phoneLayout']);
 
-/** Whether this call would change a finished row's design. */
+/** Whether this call would change a done row's design. */
 /** An update_nodes call that only sets or removes links: where a click goes, not the design. */
 const linksOnly = (p: Params) =>
   Array.isArray(p.updates) && p.updates.length > 0 && p.updates.every((u: Params) => u && 'link' in u && Object.keys(u).every((k) => k === 'id' || k === 'key' || k === 'link'));
@@ -2751,7 +2751,7 @@ function writesFinished(method: string, p: Params): boolean {
   return false;
 }
 
-/** Refuses a call that would change a finished row, before anything runs. */
+/** Refuses a call that would change a done row, before anything runs. */
 function guardFinished(method: string, p: Params) {
   if (!writesFinished(method, p)) return;
   const proj = useStore.getState().project;
@@ -2761,7 +2761,7 @@ function guardFinished(method: string, p: Params) {
   if (!b?.finished) return;
   const d = new Date(b.finished.at);
   const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  throw new Error(`Row ${rowLetter(i)} "${b.name}" (boardId ${b.id}) is finished and locked (${day}). Nothing was changed. To build on it, call spread_duplicate_board { boardId: "${b.id}" } and edit the copy. ${REOPEN_ONLY_USER}`);
+  throw new Error(`Row ${rowLetter(i)} "${b.name}" (boardId ${b.id}) is done, so its design is locked (${day}). Nothing was changed. To build on it, call spread_duplicate_board { boardId: "${b.id}" } and edit the copy. ${REOPEN_ONLY_USER}`);
 }
 
 /**
@@ -2772,7 +2772,7 @@ function guardFinished(method: string, p: Params) {
 export async function runAutomation(method: string, params: Params = {}, caller: string | null = null): Promise<unknown> {
   const fn = handlers[method];
   if (!fn) throw new Error(`Unknown method "${method}". Known: ${Object.keys(handlers).join(', ')}`);
-  // Finished rows are locked references: refuse before anything changes (batch stops at this step).
+  // Done rows are locked references: refuse before anything changes (batch stops at this step).
   guardFinished(method, params);
   // Claude never yanks the user's row away. A call aimed at another row works there and hands
   // everything back: the active row, the selection, and the text or crop being edited. A call that

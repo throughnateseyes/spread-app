@@ -1,3 +1,4 @@
+import { togglePanels } from '../shortcuts';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CHAT_MODELS, contextChips, currentChatKey, modelName, sendChat, setChatModel, useChat, useChatModel } from '../chat';
 import { native, type ChatItem, type ChatQuestion, type ChatThumb } from '../platform';
@@ -26,7 +27,8 @@ export function chatWidth() {
   }
 }
 
-export function toggleChat(open = !useStore.getState().chatOpen, focus = true) {
+export function toggleChat(open = !useStore.getState().chatOpen || useStore.getState().panelsHidden, focus = true) {
+  if (open && useStore.getState().panelsHidden) togglePanels();
   useStore.getState().set({ chatOpen: open });
   try {
     localStorage.setItem('spread.chatOpen', open ? '1' : '');
@@ -427,10 +429,8 @@ function Notice({ item }: { item: Extract<ChatItem, { kind: 'notice' }> }) {
 const ASK = 'Read the canvas first, then ask only what’s still open, in one card.';
 const FLOWS: { label: string; hint: string; text: string }[] = [
   { label: 'Listing carousel', hint: 'Photos to a 7–9 slide post', text: `New job: a listing carousel from the photos in the tray (if it’s empty, ask me for the folder). ${ASK}` },
-  { label: 'Open house flyer', hint: 'Poster or Letter, one message', text: `New job: an open house flyer. ${ASK}` },
   { label: 'E-blast', hint: 'One CTA, inbox-safe HTML', text: `New job: an e-blast. ${ASK}` },
-  { label: 'Campaign', hint: 'One idea across post, story, email', text: `New job: a small campaign, one idea across a few formats. ${ASK}` },
-  { label: 'Resume or one-pager', hint: 'Print-ready PDF', text: `New job: a resume or one-pager (I’ll attach my current version). ${ASK}` },
+  { label: 'Open house flyer', hint: 'Poster or Letter, one message', text: `New job: an open house flyer. ${ASK}` },
 ];
 
 function EmptyState({ onPick, onStart }: { onPick: (t: string) => void; onStart: (t: string) => void }) {
@@ -438,26 +438,32 @@ function EmptyState({ onPick, onStart }: { onPick: (t: string) => void; onStart:
   const hasWork = useStore((s) => s.project.boards.some((b) => b.nodes.length > 0));
   const brand = useActiveBrand();
   const ideas = hasSelection ? ['Tighten the spacing in this', 'Give me 3 directions for this', 'What’s weak about this?'] : hasWork ? ['Critique this row', brand ? `Check this row against ${brand.name}` : 'Give me 3 directions for this row'] : [];
+  // With work open, the starter jobs wait behind the third idea.
+  const [fresh, setFresh] = useState(false);
+  const flows = !ideas.length || fresh;
   return (
     <div className="chat-empty">
       <IconSparkle size={20} weight="fill" className="chat-mark" />
       <div className="chat-empty-title">What are we making?</div>
       <p>Claude asks a few questions, shows you directions to pick from, then builds on the canvas.</p>
-      <div className="chat-flows">
-        {FLOWS.map((f) => (
-          <button key={f.label} onClick={() => onStart(f.text)}>
-            <b>{f.label}</b>
-            <span>{f.hint}</span>
-          </button>
-        ))}
-      </div>
-      {ideas.length > 0 && (
+      {flows && (
+        <div className="chat-flows">
+          {FLOWS.map((f) => (
+            <button key={f.label} onClick={() => onStart(f.text)}>
+              <b>{f.label}</b>
+              <span>{f.hint}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {!flows && (
         <div className="chat-ideas">
           {ideas.map((t) => (
             <button key={t} onClick={() => onPick(t)}>
               {t}
             </button>
           ))}
+          {!hasSelection && <button onClick={() => setFresh(true)}>Start something new</button>}
         </div>
       )}
     </div>

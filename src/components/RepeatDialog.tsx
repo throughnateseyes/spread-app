@@ -15,35 +15,31 @@ const inRepeat = (id: string, fn: (f: FrameNode) => void, key?: string) =>
     if (f?.type === 'frame') fn(f);
   }, key);
 
+/** Whether a layer can become a repeated card: a frame that isn't in one already. */
+export const canRepeat = (nodes: SceneNode[], n: SceneNode | null | undefined) => n?.type === 'frame' && !repeatHost(nodes, n.id);
+
+/** Uses a frame as a card and opens the table that fills copies of it. */
+export function repeatCard(id: string) {
+  const s = useStore.getState();
+  let host = '';
+  try {
+    s.change((d) => {
+      host = startRepeat(d, id);
+    });
+  } catch (e) {
+    s.toast((e as Error).message, 'error');
+    return;
+  }
+  s.select([host]);
+  s.set({ modal: 'repeat' });
+}
+
 /** Turns a frame into a repeat, or shows the repeat the selected layer sits in. */
 export function RepeatSection({ node }: { node: SceneNode }) {
   const nodes = useStore((s) => s.doc.nodes);
   const set = useStore((s) => s.set);
   const host = repeatHost(nodes, node.id);
-
-  if (!host) {
-    if (node.type !== 'frame') return null;
-    const start = () => {
-      let id = '';
-      try {
-        useStore.getState().change((d) => {
-          id = startRepeat(d, node.id);
-        });
-      } catch (e) {
-        useStore.getState().toast((e as Error).message, 'error');
-        return;
-      }
-      useStore.getState().select([id]);
-      set({ modal: 'repeat' });
-    };
-    return (
-      <Section title="Repeat">
-        <Button onClick={start} title="Use this frame as a card and fill copies of it from a table">
-          Repeat this card
-        </Button>
-      </Section>
-    );
-  }
+  if (!host) return null;
 
   const spec = host.repeat!;
   const source = sourceLayer(host, node.id);

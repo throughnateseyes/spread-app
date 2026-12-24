@@ -62,12 +62,10 @@
 .row-date::before { content: '·'; margin-right: 4px; }
 .row-tag { flex: none; max-width: 80px; height: 16px; line-height: 16px; padding: 0 4px; border-radius: 8px; background: var(--surface-card); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Status: finished is a quiet success chip with a lock; picked a check; rejected rows recede. */
-.row-mark { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 10px; color: var(--faint); }
-.row-mark.finished { background: var(--success-soft); color: var(--success-text); }
-.row-mark.picked { color: var(--success-text); }
-.row-entry.rejected .row-pic, .row-entry.rejected .row-main { opacity: .5; transition: opacity var(--t); }
-.row-entry.rejected:hover .row-pic, .row-entry.rejected:hover .row-main { opacity: .85; }
+/* A done row (or a picked cover option) has a check; rows set aside recede. */
+.row-mark { flex: none; width: 20px; height: 20px; display: grid; place-items: center; color: var(--success-text); }
+.row-entry.aside .row-pic, .row-entry.aside .row-main { opacity: .5; transition: opacity var(--t); }
+.row-entry.aside:hover .row-pic, .row-entry.aside:hover .row-main { opacity: .85; }
 
 /* Why a drag didn't start: a tooltip by the pointer. */
 .rows-drag-hint { position: fixed; z-index: 200; max-width: 224px; padding: 4px 8px; border-radius: var(--radius); background: var(--tooltip); color: #fff; font-size: 11px; line-height: 1.4; pointer-events: none; animation: fade-in 80ms var(--ease); }

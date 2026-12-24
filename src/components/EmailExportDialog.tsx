@@ -42,6 +42,7 @@ import { renderEmailImages, type RenderedEmailImage } from '../email/images';
 import { sendChecks } from '../email/checklist';
 import { linkCounts } from '../email/linkmap';
 import './email.css';
+import { noteExport } from '../library';
 import { useStore } from '../store';
 import { ExportFolderRow, useExportFolder } from './ExportFolder';
 import { InboxChecks, InboxStage, useInboxPreview } from './InboxPreview';
@@ -332,6 +333,7 @@ export default function EmailExportDialog({ onClose, root }: Props) {
       const r = await saveFilesToFolder(out, { folder: dest.folder });
       if (r) {
         setDone({ folder: r.folder, count: out.length, html: !!html });
+        if (html) noteSent(`Exported ${out.length} files`, true);
         if (mode === 'base') recordSaved(board.id, Object.fromEntries(files.map((f) => [names[f.nodeId]?.name ?? f.fileName, f.hash])));
       }
     } catch (e) {
@@ -342,7 +344,12 @@ export default function EmailExportDialog({ onClose, root }: Props) {
   };
 
   const copyTimer = useRef<number | undefined>(undefined);
-  const copyHtml = async (html: string | null): Promise<boolean> => {
+  /** The HTML went out, so the email is done; one already marked just says `said`. */
+  const noteSent = (said: string, quiet = false) => {
+    const b = useStore.getState().project.boards.find((x) => x.id === board.id);
+    if (b && (!b.finished || !quiet)) noteExport(board.id, said, true);
+  };
+  const copyHtml = async (html: string | null, said?: string): Promise<boolean> => {
     if (html === null) return false;
     try {
       try {
@@ -363,6 +370,7 @@ export default function EmailExportDialog({ onClose, root }: Props) {
       if (rentcafe) setPasteSteps(true);
       window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => setCopied(false), 1800);
+      noteSent(said ?? 'HTML copied', !said);
       return true;
     } catch (e) {
       setError(`Couldn't copy: ${(e as Error).message}`);
@@ -408,12 +416,8 @@ export default function EmailExportDialog({ onClose, root }: Props) {
   const canCopy = !busy && isRendered && !missing.length;
   /** Done copies first when the HTML is ready and hasn't been copied, so it never closes empty-handed. */
   const copyAndClose = async () => {
-    if (await copyHtml(finalHtml(sources))) {
-      useStore
-        .getState()
-        .toast(rentcafe ? 'HTML copied. In RentCafe, open the email’s Source view, select everything and paste.' : 'HTML copied. Paste it into your email tool and send yourself a test.');
-      onClose();
-    }
+    const said = rentcafe ? 'HTML copied. In RentCafe, open the email’s Source view, select everything and paste' : 'HTML copied. Paste it into your email tool and send yourself a test';
+    if (await copyHtml(finalHtml(sources), said)) onClose();
   };
   const renderTried = useRef<string | null>(null);
   useEffect(() => {

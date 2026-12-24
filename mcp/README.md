@@ -76,7 +76,7 @@ Every tool carries MCP safety hints: looking tools are marked read-only, and onl
 
 A project holds several boards stacked as rows on one canvas. Each board is a `carousel` or an `email` (600px wide, height grows with the content) with its own id, name, note, slide size and layers. The photo tray is shared.
 
-A **finished** row (the user pressed Finish) is locked: every tool that would change its design (layers, size, slides, email settings, deleting or moving it) is refused with a message that says to `spread_duplicate_board` and edit the copy. Reading, rendering, exporting, duplicating, `make_variants`, saving it as a template or reference, and overlays still work. Only the user can reopen it. Picked is the in-progress verdict; finished is the moment to read `handEdits` and save design notes.
+A **done** row (`finished`: the user exported the whole piece, or marked it done) is locked for Claude: every tool that would change its design (layers, size, slides, email settings, deleting or moving it) is refused with a message that says to `spread_duplicate_board` and edit the copy. Reading, rendering, exporting, duplicating, `make_variants`, saving it as a template or reference, and overlays still work. The user opens it again just by editing it. Exports made by these tools never mark a row done. Done is the moment to read `handEdits` and save design notes.
 
 | Tool | What it does |
 | --- | --- |
@@ -87,21 +87,21 @@ A **finished** row (the user pressed Finish) is locked: every tool that would ch
 | `spread_review_covers` | The same look again, after fixes, or at any carousels' covers (`boardIds`). Read-only |
 | `spread_use_cover` | The picked option (`fromBoardId`) into a post: replaces its cover and/or closing slide (`toBoardId`, `parts`), or starts a new post around it (`slides`, `name`). One undo step |
 | `spread_make_variants` | **The ideation tool.** Copy a row once per variant and restyle each copy in one call: `arrange` (re-lay out photos in place; the slide count fits the new layout, captions follow their photo, last-slide layers move to the new last slide), `changes` by key, `add`. Copies land below the source; the user's focus is untouched; one undo step per variant |
-| `spread_get_feedback` | What the user said with the mouse: active row, selection, picked/rejected/finished rows, hand edits since Claude's last change (`userTouched`, and `handEdits`: the net changes in words). Past 12 rows: the active row and rows changed since Claude's last change, with counts for the rest; `boardIds` or `all: true` to widen |
-| `spread_taste` | The user's measured taste: Spread fingerprints every picked, rejected and finished row across projects (lead size and ratio, smallest text, words and things per slide, text and photo cover, accents, typefaces, leading, caps, centering, margins) and matches their reasons to the numbers. `kind` for a medium's profile; `boardId` (or the active row) also measures that row and lists its gaps. Lint's `taste` rule reports the same gaps |
+| `spread_get_feedback` | What the user said with the mouse: active row, selection, rows picked, set aside or done, hand edits since Claude's last change (`userTouched`, and `handEdits`: the net changes in words). Past 12 rows: the active row and rows changed since Claude's last change, with counts for the rest; `boardIds` or `all: true` to widen |
+| `spread_taste` | The user's measured taste: Spread fingerprints every row done, picked or set aside across projects (lead size and ratio, smallest text, words and things per slide, text and photo cover, accents, typefaces, leading, caps, centering, margins) and matches their reasons to the numbers. `kind` for a medium's profile; `boardId` (or the active row) also measures that row and lists its gaps. Lint's `taste` rule reports the same gaps |
 | `spread_make_formats` | One idea, every format: lays a carousel out again as a Story (a 1080×1920 frame per slide, copy clear of the platform's buttons), a Reel cover (the heading at grid size, inside the 4:5 and 3:4 crops) and/or an email header (photo, headline, line and button on a 600px email, inbox-safe type), as new rows below it; crops center on each photo's subject and never enlarge it past sharp; the email button links to `link` or the carousel's own link; `intoBoardId` puts the header into an existing email |
-| `spread_record_performance` | A post's Instagram numbers onto its row: reach, views, likes, comments, saves, shares, follows, postedAt, url, or `paste` with the insights text. Works on finished rows |
+| `spread_record_performance` | A post's Instagram numbers onto its row: reach, views, likes, comments, saves, shares, follows, postedAt, url, or `paste` with the insights text. Works on done rows |
 | `spread_performance` | Posts ranked by saved or shared per account reached, across projects: top and bottom posts, series (tags), what the better half have in common, and `recentBest` (last week's best, the one a weekly post starts from). Read-only |
 | `spread_design_notes` | The user's design notes: lessons from finished work, kept across projects (also appended to every `spread_guide`) |
 | `spread_add_design_notes` | Save lessons from a finished piece (or rewrite the notes) |
 | `spread_duplicate_board` | Plain copy of a row N times, with `names[]` and `notes[]`; copies land directly below |
-| `spread_update_board` | Rename a row, edit its note, save its `caption` (exported beside the slides), set its `status` (`picked` / `rejected` / null), or `finished: true` (only when the user says it's final: locks it and saves it to the library) |
-| `spread_delete_board` | Delete a row (not the last one, and not a finished one) |
+| `spread_update_board` | Rename a row, edit its note, save its `caption` (exported beside the slides), set its `status` (`picked` / `rejected` / null), or `finished: true` (only when the user says it's done: locks it for Claude and saves it to the library) |
+| `spread_delete_board` | Delete a row (not the last one, and not a done one) |
 | `spread_render_overview` | One full-strip image per row, each labelled "Row C (3) — name — [status] — note — boardId". Without `boardIds`, a project with more than 8 rows renders the active row and its neighbours (8 rows) and says so |
 
 Every board-scoped tool (`get_state`, `arrange`, `add_nodes`, `update_nodes`, `delete_nodes`, `set_document`, `select`, `render_slides`, `export_slides`) takes an optional `boardId`. Without it, the tool acts on the active board; with it, the app switches to that board first. Layer ids are per board, and duplicated boards get new layer ids. Layer `key`s (stable role names such as `headline`, `price`, `cta`, `photo-1`) survive duplication, so key the important layers and address them by key across rows.
 
-Rows are lettered A, B, C… by position. The user picks a row with Ctrl+Enter and rejects one with Ctrl+Backspace (rejected rows are kept, never deleted).
+Rows are lettered A, B, C… by position. The user marks a row done with Ctrl+Enter (or by exporting it) and sets one aside with Ctrl+Backspace (`rejected`; kept, never deleted).
 
 ### Email boards
 

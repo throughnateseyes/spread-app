@@ -5,13 +5,14 @@ import { Floating } from '../ui/Floating';
 import { useStore, boardFrames, BOARD_GAP, EMAIL_GAP, MOD, type ViewState } from '../store';
 import { Tooltip } from '../ui/Tooltip';
 import { Menu, type MenuItem } from '../ui/Menu';
-import { ICON_DENSE, IconCarousel, IconCheck, IconClose, IconEmail, IconLock, IconMore, IconPage, IconPlus } from '../ui/icons';
+import { ICON_DENSE, IconCheck, IconClose, IconMore, IconPlus } from '../ui/icons';
 import { MAX_TAGS, cleanTag, cleanTags } from '../tree';
 import { emailRootOf } from '../email/boards';
 import type { Doc, Project } from '../types';
 import { isElectron } from '../platform';
 import { askSaveToLibrary } from './LibraryDialogs';
-import { finishBoard, finishedDate, reopenBoard } from '../library';
+import { doneDate, markDone, markNotDone, setDoneWhy } from '../library';
+import { startFromRow } from '../doneShelf';
 import { openListingCards } from './ListingCardsDialog';
 import { openListing } from './ListingDialog';
 import { openPhotoSwap } from './PhotoSwapDialog';
@@ -21,11 +22,9 @@ import { FORMAT_IDS, type FormatId } from '../formats';
 import { numbersLine } from '../performance';
 import { isCoverOption, swapCover } from '../covers';
 
-// HTML chrome around every board on the canvas: a quiet header row (row letter, name, note,
-// pick / reject, Finish or the finished chip, one actions menu) and, for carousels, slide numbers
-// under the slides plus an "add slide" tab.
-
-type Status = 'picked' | 'rejected';
+// HTML chrome around every board on the canvas: a quiet header row (row letter, name, note, one chip
+// when the row is done, picked or set aside, one actions menu) and, for carousels, slide numbers under
+// the slides plus an "add slide" tab.
 
 /** Row letter shown in the header chip: A, B, … Z, AA, AB, … (by position, top row = A). */
 export function rowLetter(i: number): string {
@@ -58,28 +57,49 @@ function putCoverOn(id: string, toId: string) {
   }
 }
 
-/** Toggles a board's verdict (picking a rejected row un-rejects it, and vice versa). */
-function toggleStatus(id: string, status: Status, announce = false) {
+/** Where a row stands. 'done' went out (or was marked done), 'aside' isn't being worked on, 'picked' is a chosen cover option. */
+type State = 'done' | 'picked' | 'aside' | null;
+export const rowState = (b: Pick<Doc, 'finished' | 'status'>): State => (b.finished ? 'done' : b.status === 'rejected' ? 'aside' : b.status === 'picked' ? 'picked' : null);
+
+/** Marks a row done, with any failure as a toast. */
+function done(id: string) {
+  void markDone(id).catch((e) => useStore.getState().toast((e as Error).message ?? String(e), 'error'));
+}
+
+/** Sets a row aside (kept, dimmed) or brings it back. */
+function toggleAside(id: string) {
   const s = useStore.getState();
   const i = s.project.boards.findIndex((b) => b.id === id);
   const b = s.project.boards[i];
-  if (!b) return;
-  const next = b.status === status ? null : status;
+  if (!b || b.finished) return;
   // A reason belongs to the verdict it explains.
-  s.updateBoard(id, { status: next, statusReason: null });
-  if (announce) {
-    const L = rowLetter(i);
-    s.toast(next === 'picked' ? `Picked row ${L}` : next === 'rejected' ? `Rejected row ${L}` : `Cleared ${status === 'picked' ? 'pick' : 'reject'} on row ${L}`, next === 'picked' ? 'success' : 'info');
-  }
+  s.updateBoard(id, { status: b.status === 'rejected' ? null : 'rejected', statusReason: null });
+}
+
+/** The menu lines that change where a row stands, for the row header and the Rows tab. */
+export function stateItems(b: Doc): MenuItem[] {
+  const s = useStore.getState();
+  if (b.finished)
+    return [
+      { label: 'Start a new post from this', fn: () => void startFromRow(b.id) },
+      { label: 'Not done', kbd: `${MOD}+Enter`, fn: () => markNotDone(b.id) },
+    ];
+  return [
+    ...(isCoverOption(b) || b.status === 'picked' ? [b.status === 'picked' ? { label: 'Clear pick', fn: () => s.updateBoard(b.id, { status: null, statusReason: null }) } : { label: 'Pick this cover', fn: () => s.updateBoard(b.id, { status: 'picked', statusReason: null }) }] : []),
+    { label: 'Mark as done', kbd: `${MOD}+Enter`, fn: () => done(b.id) },
+    { label: b.status === 'rejected' ? 'Bring back' : 'Set aside', kbd: `${MOD}+Backspace`, fn: () => toggleAside(b.id) },
+  ];
 }
 
 // One-tap reasons for a verdict. Claude reads them (get_feedback) and, when one keeps coming up,
 // offers to make it a rule of the project's brand.
 // Specific enough that Spread can measure what they mean (Your taste): "Too busy" rows turn out to
 // have more things on a slide, "Type too small" rows a smaller small size. Several can be ticked.
-const REASONS: Record<Status, string[]> = {
-  rejected: ['Too busy', 'Too much text', 'Type too small', 'Hierarchy unclear', 'Colors off', 'Generic', 'Off-brand', 'Weak crop', 'Wrong tone'],
-  picked: ['Strong idea', 'Love the type', 'Clean and calm', 'Clear hierarchy', 'Great color', 'Great crop', 'Feels like us'],
+const WORKS = ['Strong idea', 'Love the type', 'Clean and calm', 'Clear hierarchy', 'Great color', 'Great crop', 'Feels like us'];
+const REASONS: Record<'aside' | 'picked' | 'done', string[]> = {
+  aside: ['Too busy', 'Too much text', 'Type too small', 'Hierarchy unclear', 'Colors off', 'Generic', 'Off-brand', 'Weak crop', 'Wrong tone'],
+  picked: WORKS,
+  done: WORKS,
 };
 
 /** Ticks a preset reason on or off, keeping the others (and any in the user's own words). */
@@ -110,19 +130,19 @@ export function zoomToRow(id: string) {
   requestAnimationFrame(() => window.dispatchEvent(new Event('spread:fit')));
 }
 
-/** Copies a row below itself (open to edit, even when the original is finished) and shows the copy. */
+/** Copies a row below itself (open to edit, even when the original is done) and shows the copy. */
 export function duplicateRow(id: string) {
   useStore.getState().duplicateBoard(id);
   requestAnimationFrame(() => window.dispatchEvent(new Event('spread:fit')));
 }
 
-/** Deletes a row; a finished one asks first. The last row never goes. */
+/** Deletes a row; a done one asks first. The last row never goes. */
 export function deleteRow(id: string) {
   const s = useStore.getState();
   const i = s.project.boards.findIndex((b) => b.id === id);
   const b = s.project.boards[i];
   if (!b || s.project.boards.length < 2) return;
-  if (b.finished && !window.confirm(`Row ${rowLetter(i)} "${b.name}" is finished. Delete it anyway? Its library reference stays.`)) return;
+  if (b.finished && !window.confirm(`Row ${rowLetter(i)} "${b.name}" is done. Delete it anyway? Its copy in your library stays.`)) return;
   s.deleteBoard(id);
 }
 
@@ -132,11 +152,6 @@ export function renameRow(id: string, value: string) {
   const b = s.project.boards.find((x) => x.id === id);
   const v = value.trim();
   if (b && v && v !== b.name) s.updateBoard(id, { name: v });
-}
-
-/** Finishes a row (locks it, saves the reference), with any failure as a toast. */
-export function finishRow(id: string, why: string) {
-  void finishBoard(id, why).catch((err) => useStore.getState().toast((err as Error).message ?? String(err), 'error'));
 }
 
 /** Every tag used in the project with how many rows carry it, most used first, then A–Z. */
@@ -235,7 +250,7 @@ export default function SlideHeaders() {
     });
   }, []);
 
-  // Ctrl/Cmd+Enter = pick the active row, Ctrl/Cmd+Backspace = reject it (both toggle; never delete).
+  // Ctrl/Cmd+Enter = the active row is done, Ctrl/Cmd+Backspace = set it aside (both toggle; never delete).
   // Reads the store, not the chrome, so it works while the active row is scrolled off screen.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -243,9 +258,19 @@ export default function SlideHeaders() {
       if (e.key !== 'Enter' && e.key !== 'Backspace') return;
       const s = useStore.getState();
       if (isTyping() || s.editingTextId || s.croppingId || s.modal) return;
-      if (s.project.boards.length < 2) return;
       e.preventDefault();
-      toggleStatus(s.project.activeBoardId, e.key === 'Enter' ? 'picked' : 'rejected', true);
+      const i = s.project.boards.findIndex((b) => b.id === s.project.activeBoardId);
+      const b = s.project.boards[i];
+      const L = `Row ${rowLetter(i)}`;
+      if (e.key === 'Enter') {
+        if (!b.finished) return done(b.id);
+        markNotDone(b.id);
+        s.toast(`${L} isn't marked done any more`);
+      } else if (b.finished) s.toast(`${L} is done, so it can't be set aside`);
+      else {
+        toggleAside(b.id);
+        s.toast(b.status === 'rejected' ? `Brought row ${rowLetter(i)} back` : `Set row ${rowLetter(i)} aside`);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -318,13 +343,11 @@ const BoardChrome = memo(function BoardChrome({
   const s = useStore.getState;
   const [editing, setEditing] = useState<null | 'name' | 'note' | 'reason'>(null);
   const [menu, setMenu] = useState<null | { x: number; y: number }>(null);
-  const [reasonMenu, setReasonMenu] = useState<null | { x: number; y: number }>(null);
-  const [finishAt, setFinishAt] = useState<null | { x: number; y: number }>(null);
-  const [finishedMenu, setFinishedMenu] = useState<null | { x: number; y: number }>(null);
+  const [stateMenu, setStateMenu] = useState<null | { x: number; y: number }>(null);
   const [tagsAt, setTagsAt] = useState<null | { x: number; y: number }>(null);
   // Positions are relative to the pan layer, which carries the view.
   const left = cz(frame.x);
-  const busy = editing !== null || !!menu || !!reasonMenu || !!finishAt || !!finishedMenu || !!tagsAt;
+  const busy = editing !== null || !!menu || !!stateMenu || !!tagsAt;
   useEffect(() => {
     setBusyFor(board.id, busy);
   }, [busy, board.id, setBusyFor]);
@@ -333,12 +356,13 @@ const BoardChrome = memo(function BoardChrome({
   const isEmail = board.kind === 'email';
   const unit = board.kind === 'document' ? 'page' : 'slide';
   const addSection = isEmail && !!emailRootOf(board) && sectionRoom;
-  const KindIcon = isEmail ? IconEmail : board.kind === 'document' ? IconPage : IconCarousel;
   const n = board.slides.length;
   const meta = isEmail ? `Email · ${W} wide` : board.kind === 'document' ? `Pages · ${n}` : `${isCoverOption(board) ? 'Cover option' : 'Carousel'} · ${n} slide${n === 1 ? '' : 's'}`;
   const letter = rowLetter(index);
-  const status = board.status ?? null;
-  const finished = board.finished ?? null;
+  const state = rowState(board);
+  // Why, in the user's words or ticked reasons: on the done stamp, or beside the verdict.
+  const why = state === 'done' ? board.finished!.why : board.statusReason;
+  const setWhy = (r: string | null) => (state === 'done' ? setDoneWhy(board.id, r) : s().updateBoard(board.id, { statusReason: r }));
 
   const activate = () => s().setActiveBoard(board.id);
   const zoomTo = () => zoomToRow(board.id);
@@ -359,18 +383,9 @@ const BoardChrome = memo(function BoardChrome({
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setMenu(menu ? null : { x: r.left, y: r.bottom + 4 });
   };
-  const openFinish = (e: React.MouseEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setFinishAt(finishAt ? null : { x: r.left, y: r.bottom + 4 });
-  };
-  const finish = (why: string) => {
-    setFinishAt(null);
-    finishRow(board.id, why);
-  };
-
   const commitText = (field: 'name' | 'note' | 'reason', value: string) => {
     const v = value.trim();
-    if (field === 'reason') s().updateBoard(board.id, { statusReason: v || null });
+    if (field === 'reason') setWhy(v || null);
     else if (field === 'name') renameRow(board.id, v);
     else if (v !== (board.note ?? '')) s().updateBoard(board.id, { note: v || undefined });
     setEditing(null);
@@ -381,12 +396,23 @@ const BoardChrome = memo(function BoardChrome({
     if (e.key === 'Escape') setEditing(null);
   };
 
-  const reasonItems: MenuItem[] = status
+  // The chip's menu: what to do next, then what worked (or didn't), which is how Spread learns their taste.
+  const currentWhy = () => {
+    const b = s().project.boards.find((x) => x.id === board.id);
+    return b?.finished ? b.finished.why : b?.statusReason;
+  };
+  const chipItems: MenuItem[] = state
     ? [
-        ...REASONS[status].map((r) => ({ label: r, checked: splitReasons(board.statusReason).includes(r), keepOpen: true, fn: () => s().updateBoard(board.id, { statusReason: toggleReason(s().project.boards.find((b) => b.id === board.id)?.statusReason, r) }) })),
+        ...(state === 'done'
+          ? [
+              { label: 'Start a new post from this', fn: () => void startFromRow(board.id) },
+              ...(social || isEmail ? [{ label: 'Start from a listing link…', fn: () => openListing(board.id) }] : []),
+            ]
+          : [state === 'aside' ? { label: 'Bring back', fn: () => toggleAside(board.id) } : { label: 'Clear pick', fn: () => s().updateBoard(board.id, { status: null, statusReason: null }) }]),
         null,
+        ...REASONS[state].map((r) => ({ label: r, checked: splitReasons(why).includes(r), keepOpen: true, fn: () => setWhy(toggleReason(currentWhy(), r)) })),
         { label: 'In my own words…', fn: () => setEditing('reason') },
-        ...(board.statusReason ? [{ label: 'Clear reason', fn: () => s().updateBoard(board.id, { statusReason: null }) }] : []),
+        ...(state === 'done' ? [null, { label: 'Not done', fn: () => markNotDone(board.id) }] : []),
       ]
     : [];
 
@@ -410,7 +436,8 @@ const BoardChrome = memo(function BoardChrome({
     { label: board.note ? 'Edit note' : 'Add note', fn: () => setEditing('note') },
     // From the ⋯ menu, the popovers open where the menu was.
     { label: 'Tags…', fn: () => setTagsAt(menu) },
-    finished ? { label: 'Reopen', fn: () => reopenBoard(board.id) } : { label: 'Finish…', fn: () => setFinishAt(menu) },
+    null,
+    ...stateItems(board),
     null,
     ...(multi
       ? [
@@ -440,41 +467,27 @@ const BoardChrome = memo(function BoardChrome({
     },
     ...(multi ? [null, { label: 'Delete row', fn: () => deleteRow(board.id), danger: true }] : []),
   ];
-  const finishedItems: MenuItem[] = [
-    { label: 'Duplicate to edit', fn: () => duplicateRow(board.id) },
-    { label: 'New post from a listing link…', fn: () => openListing(board.id) },
-    { label: 'Reopen', fn: () => reopenBoard(board.id) },
-    ...formatItems,
-  ];
-
   return (
     <>
       <div
-        className={`board-header ${active ? 'active' : ''} ${multi ? '' : 'solo'} ${isEmail ? 'beside' : ''} ${tight ? 'tight' : ''} ${status ?? ''}`}
+        className={`board-header ${active ? 'active' : ''} ${multi ? '' : 'solo'} ${isEmail ? 'beside' : ''} ${tight ? 'tight' : ''} ${state ?? ''}`}
         style={{ left, top: cz(frame.y, -32), width: isEmail ? cz(frame.w + EMAIL_GAP, -16) : `max(${cz(frame.w)}, ${multi ? 360 : 240}px)` }}
         onMouseDown={activate}
       >
         {multi ? (
-          <Tooltip label={status === 'picked' ? `Row ${letter} · picked` : status === 'rejected' ? `Row ${letter} · rejected` : `Row ${letter}`}>
-            <span className="board-letter" aria-label={`Row ${letter}`}>
-              {status === 'picked' && <IconCheck size={11} weight="bold" />}
-              {letter}
-            </span>
-          </Tooltip>
+          <span className="board-letter" aria-label={`Row ${letter}`}>
+            {letter}
+          </span>
         ) : null}
-        <span className="board-kind">
-          <KindIcon size={ICON_DENSE} />
-        </span>
         {editing === 'name' ? (
           <input className="board-name-input" autoFocus defaultValue={board.name} onBlur={(e) => commitText('name', e.target.value)} onKeyDown={editKeys} />
         ) : (
-          <Tooltip label="Double-click to rename" delay={900}>
+          <Tooltip label={`${meta}\n\nDouble-click to rename`} delay={900}>
             <span className="board-name" onDoubleClick={() => setEditing('name')}>
               {board.name}
             </span>
           </Tooltip>
         )}
-        <span className="board-meta">{meta}</span>
         {editing === 'note' ? (
           <input
             className="board-note-input"
@@ -493,24 +506,6 @@ const BoardChrome = memo(function BoardChrome({
         ) : (
           <span className="board-spacer" />
         )}
-        {multi &&
-          status &&
-          (editing === 'reason' ? (
-            <input className="board-note-input board-reason-input" autoFocus placeholder="Why? (Enter to save)" defaultValue={board.statusReason ?? ''} onBlur={(e) => commitText('reason', e.target.value)} onKeyDown={editKeys} />
-          ) : (
-            <Tooltip label={board.statusReason ? 'Change the reason' : `Tell Claude why you ${status === 'picked' ? 'picked' : 'rejected'} it`} disabled={!!reasonMenu}>
-              <button
-                className={`board-reason ${status} ${board.statusReason ? 'set' : ''} ${reasonMenu ? 'open' : ''}`}
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                  setReasonMenu(reasonMenu ? null : { x: r.left, y: r.bottom + 4 });
-                }}
-              >
-                {board.statusReason ?? 'Why?'}
-              </button>
-            </Tooltip>
-          ))}
         {board.performance && (
           <Tooltip label="How it did on Instagram. Click to update the numbers.">
             <button className="board-perf" onMouseDown={(e) => e.stopPropagation()} onClick={numbers}>
@@ -518,42 +513,25 @@ const BoardChrome = memo(function BoardChrome({
             </button>
           </Tooltip>
         )}
-        {finished ? (
-          <Tooltip label={finished.why ? `Locked · ${finished.why}` : 'Locked. Duplicate it to edit, or reopen it.'} disabled={!!finishedMenu}>
-            <button
-              className={`board-finished ${finishedMenu ? 'open' : ''}`}
-              aria-haspopup="menu"
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                setFinishedMenu(finishedMenu ? null : { x: r.left, y: r.bottom + 4 });
-              }}
-            >
-              <IconLock size={12} weight="bold" />
-              Finished {finishedDate(finished.at)}
-            </button>
-          </Tooltip>
-        ) : (
-          <Tooltip label="Lock this design and save it to your library" disabled={!!finishAt}>
-            <button className={`board-finish ${finishAt ? 'open' : ''}`} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => (activate(), openFinish(e))}>
-              Finish
-            </button>
-          </Tooltip>
-        )}
-        {multi && (
-          <span className="board-status">
-            <Tooltip label={status === 'picked' ? 'Unpick' : 'Pick this row'} shortcut={`${MOD}+Enter`}>
-              <button className={`pick ${status === 'picked' ? 'on' : ''}`} aria-label="Pick" aria-pressed={status === 'picked'} onClick={() => toggleStatus(board.id, 'picked')}>
-                <IconCheck size={ICON_DENSE} weight={status === 'picked' ? 'bold' : 'regular'} />
+        {state &&
+          (editing === 'reason' ? (
+            <input className="board-note-input board-reason-input" autoFocus placeholder={state === 'aside' ? 'What was off? (Enter to save)' : 'What works? (Enter to save)'} defaultValue={why ?? ''} onBlur={(e) => commitText('reason', e.target.value)} onKeyDown={editKeys} />
+          ) : (
+            <Tooltip label={why || (state === 'aside' ? 'Say what was off, or bring it back' : state === 'done' ? 'Start a new post from it, or say what works' : 'Say what works')} disabled={!!stateMenu}>
+              <button
+                className={`board-state ${stateMenu ? 'open' : ''}`}
+                aria-haspopup="menu"
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  setStateMenu(stateMenu ? null : { x: r.left, y: r.bottom + 4 });
+                }}
+              >
+                {state !== 'aside' && <IconCheck size={11} weight="bold" />}
+                {state === 'done' ? `Done ${doneDate(board.finished!.at)}` : state === 'picked' ? 'Picked' : 'Set aside'}
               </button>
             </Tooltip>
-            <Tooltip label={status === 'rejected' ? 'Unreject' : 'Reject this row (keeps it)'} shortcut={`${MOD}+Backspace`}>
-              <button className={`reject ${status === 'rejected' ? 'on' : ''}`} aria-label="Reject" aria-pressed={status === 'rejected'} onClick={() => toggleStatus(board.id, 'rejected')}>
-                <IconClose size={ICON_DENSE} weight={status === 'rejected' ? 'bold' : 'regular'} />
-              </button>
-            </Tooltip>
-          </span>
-        )}
+          ))}
         <Tooltip label="Row actions" disabled={!!menu}>
           <button aria-label="Row actions" className={`board-more ${menu ? 'open' : ''}`} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => (activate(), openMenu(e))}>
             <IconMore size={ICON_DENSE} />
@@ -561,9 +539,7 @@ const BoardChrome = memo(function BoardChrome({
         </Tooltip>
       </div>
       {menu && <Menu at={menu} items={menuItems} onClose={() => setMenu(null)} className="board-menu" />}
-      {reasonMenu && <Menu at={reasonMenu} items={reasonItems} onClose={() => setReasonMenu(null)} className="board-menu" />}
-      {finishedMenu && <Menu at={finishedMenu} items={finishedItems} onClose={() => setFinishedMenu(null)} className="board-menu" />}
-      {finishAt && !finished && <FinishPopover at={finishAt} initial={status === 'picked' ? (board.statusReason ?? '') : ''} onFinish={finish} onClose={() => setFinishAt(null)} />}
+      {stateMenu && state && <Menu at={stateMenu} items={chipItems} onClose={() => setStateMenu(null)} className="board-menu" />}
       {tagsAt && <TagsPopover boardId={board.id} at={tagsAt} onClose={() => setTagsAt(null)} />}
       {/* Slide numbers sit under the slides; slide actions live in the canvas right-click menu. */}
       {slideLabels &&
@@ -582,7 +558,7 @@ const BoardChrome = memo(function BoardChrome({
             </Tooltip>
           </div>
         ))}
-      {addSection && !finished && (
+      {addSection && (
         <button
           className="add-section"
           style={{ left, top: cz(frame.y + frame.h, 12), width: cz(frame.w) }}
@@ -595,7 +571,7 @@ const BoardChrome = memo(function BoardChrome({
           {sectionLabel && 'Add section'}
         </button>
       )}
-      {!isEmail && !finished && (
+      {!isEmail && (
         <Tooltip label={`Add ${unit}`} side="right">
           <button
             className="add-slide"
@@ -636,7 +612,7 @@ function usePopoverDismiss(onClose: () => void) {
 
 /**
  * A row's tags: removable chips, a field that adds on Enter or comma, and the project's other tags
- * as suggestions. Tags are metadata, so this works on a finished row too.
+ * as suggestions. Tags are metadata, so this works on a done row too.
  */
 export function TagsPopover({ boardId, at, onClose }: { boardId: string; at: { x: number; y: number }; onClose: () => void }) {
   const project = useStore((s) => s.project);
@@ -718,34 +694,6 @@ export function TagsPopover({ boardId, at, onClose }: { boardId: string; at: { x
           </div>
         )}
       </div>
-    </Floating>
-  );
-}
-
-/** Finishing a row: one optional line on what makes it good, then Finish. */
-export function FinishPopover({ at, initial, onFinish, onClose }: { at: { x: number; y: number }; initial: string; onFinish: (why: string) => void; onClose: () => void }) {
-  const [why, setWhy] = useState(initial);
-  usePopoverDismiss(onClose);
-  return (
-    <Floating x={at.x} y={at.y} anchor="top-left" interactive zIndex={150} margin={8}>
-      <form
-        className="finish-pop"
-        onMouseDown={(e) => e.stopPropagation()}
-        onSubmit={(e) => {
-          e.preventDefault();
-          onFinish(why);
-        }}
-      >
-        <label className="finish-pop-label" htmlFor="finish-why">
-          What makes it good?
-        </label>
-        <input id="finish-why" className="finish-pop-input" autoFocus placeholder="Optional" value={why} onChange={(e) => setWhy(e.target.value)} onKeyDown={(e) => e.key !== 'Escape' && e.stopPropagation()} />
-        <div className="finish-pop-actions">
-          <button type="submit" className="btn primary">
-            Finish
-          </button>
-        </div>
-      </form>
     </Floating>
   );
 }

@@ -169,7 +169,7 @@ const listingBase = (url: string) => {
 export async function fillFromListing(boardId: string, f: ListingFacts, opts: FillListing = {}): Promise<ListingResult> {
   const src = useStore.getState().project.boards.find((b) => b.id === boardId);
   if (!src) throw new Error('That row is gone.');
-  if (src.finished && !opts.copy) throw new Error(`"${src.name}" is finished and locked. Fill a copy of it instead.`);
+  if (src.finished && !opts.copy) throw new Error(`"${src.name}" is done, so it keeps its design. Fill a copy of it instead.`);
   // Built on a detached copy first, so a copy of the row and its edits land together.
   const d = cloneBoard(src, listingName(f));
   const ids = new Map<string, string>();

@@ -76,6 +76,7 @@
   --surface-card: #2e2e33;
   --surface-card-hover: #36363b;
   --selected: #3f3f45;
+  --on: #a9a9b2; /* a switch that is on, a slider's filled part: neutral, blue is for the selection */
   --backdrop: rgba(0, 0, 0, 0.55);
   color-scheme: dark;
 }
@@ -126,6 +127,7 @@
   --surface-card: #f4f4f6;
   --surface-card-hover: #ececef;
   --selected: #e2e2e7;
+  --on: #55555d;
   --backdrop: rgba(0, 0, 0, 0.32);
   color-scheme: light;
 }
@@ -167,6 +169,10 @@ body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; }
 .app { display: grid; grid-template-rows: 48px minmax(0, 1fr); grid-template-columns: 260px minmax(0, 1fr) 280px; height: 100%; --chat-open: 0px; }
 /* The Claude side panel docks as a fourth column; --chat-w is its resizable width. */
 .app.with-chat { grid-template-columns: 260px minmax(0, 1fr) 280px var(--chat-w, 360px); --chat-open: var(--chat-w, 360px); }
+/* Cmd+\: only the canvas and the top bar. The panels stay mounted, so nothing half typed is lost. */
+.app.no-panels { grid-template-columns: 0 minmax(0, 1fr) 0; --chat-open: 0px; --left: 0px; --right: 0px; }
+.app.no-panels.with-chat { grid-template-columns: 0 minmax(0, 1fr) 0 0; }
+.app.no-panels > .panel { visibility: hidden; border: 0; }
 .topbar {
   grid-column: 1 / -1;
   display: grid;
@@ -210,7 +216,7 @@ body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; }
 .split-tool .split-caret { width: 12px; height: var(--h-control); display: grid; place-items: center; padding: 0; border: none; border-radius: 0 var(--radius) var(--radius) 0; background: transparent; color: var(--muted); transition: background-color var(--t) var(--ease), color var(--t) var(--ease); }
 .split-tool .split-caret:hover, .split-tool .split-caret.open { background: var(--hover); color: var(--text); }
 .split-tool.on .icon-btn { border-radius: var(--radius) 0 0 var(--radius); }
-.split-tool.on .split-caret { background: var(--accent); color: var(--on-accent); }
+.split-tool.on .split-caret { background: var(--selected); color: var(--text); }
 .toolgroup { display: flex; gap: 2px; }
 /* Beside the one primary action, the other top-bar buttons sit back until hovered. */
 .topbar-right .btn:not(.primary) { background: transparent; }
@@ -246,7 +252,7 @@ body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .muted { color: var(--muted); }
-.hint { color: var(--faint); font-size: 11px; line-height: 1.45; }
+.hint { color: var(--muted); font-size: 11px; line-height: 1.45; }
 
 .field {
   display: flex; align-items: center; height: var(--h-control); min-height: var(--h-control);
@@ -272,6 +278,17 @@ body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; }
 .field.read, .field.read:hover { background: transparent; box-shadow: none; }
 .field.read span:last-child { padding: 0 8px 0 4px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .field-suffix { color: var(--faint); padding-right: 8px; flex: none; }
+/* Fixed / Hug / Fill inside the width or height it decides. */
+.field-mode { position: relative; flex: none; display: flex; align-items: center; gap: 2px; height: 100%; padding: 0 6px; color: var(--muted); font-size: 11px; }
+.field-mode select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: default; }
+.field-mode:hover, .field-mode:focus-within { color: var(--text); }
+/* What a gap or padding goes by: a token, or the scale's own name. Opens the token list. */
+.space-name { flex: 0 0 auto; min-width: 20px; max-width: calc(100% - 60px); display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 100%; padding: 0 6px 0 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 11px; }
+.space-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.space-name.token { color: var(--text-2); font-weight: 500; }
+.space-name.off { color: var(--warn); }
+.space-name:hover, .space-name.open { color: var(--text); }
+.field:has(.space-name) input { min-width: 28px; }
 .field.color { gap: 0; padding-left: 4px; }
 .field.color .field-label.wide { padding-left: 4px; padding-right: 4px; }
 .field.color .swatch { width: 16px; height: 16px; border-radius: 2px; flex: none; position: relative; overflow: hidden; margin-left: 1px; background: linear-gradient(var(--c), var(--c)), repeating-conic-gradient(#888 0 25%, #ccc 0 50%) 0 0 / 8px 8px; box-shadow: inset 0 0 0 1px var(--hairline-strong); }
@@ -312,7 +329,7 @@ body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; }
 }
 .icon-btn:hover { background: var(--hover); }
 .icon-btn:active { background: var(--control-active); }
-.icon-btn.on { background: var(--accent); color: var(--on-accent); }
+.icon-btn.on, .icon-btn.open { background: var(--selected); color: var(--text); }
 .icon-btn:disabled { opacity: .35; cursor: default; background: transparent; }
 .icon-btn.small { width: var(--h-dense); height: var(--h-dense); }
 
@@ -329,6 +346,9 @@ body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; }
 .btn:disabled:hover, .btn:disabled:active { background: var(--control); }
 .btn.primary:disabled:hover, .btn.primary:disabled:active { background: var(--accent); }
 .btn.block { width: 100%; }
+/* In the panels a button is as quiet as a field: Export is the one loud thing. */
+.panel .btn:not(.primary) { background: var(--well); font-weight: 500; }
+.panel .btn:not(.primary):hover { background: var(--well-hover); }
 
 .toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; min-height: var(--h-dense); min-width: 0; position: relative; }
 .toggle input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; pointer-events: none; }
@@ -336,7 +356,7 @@ body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; }
 .toggle-track { width: 28px; height: 16px; border-radius: 8px; background: var(--track); position: relative; transition: background-color var(--t) var(--ease); flex: none; }
 .toggle-track::after { content: ''; position: absolute; width: 12px; height: 12px; border-radius: 50%; background: white; top: 2px; left: 2px; transition: transform var(--t) var(--ease); box-shadow: 0 1px 2px rgba(0,0,0,.3); }
 .toggle:hover .toggle-track { background: var(--track-hover); }
-.toggle input:checked + .toggle-track { background: var(--accent); }
+.toggle input:checked + .toggle-track { background: var(--on); }
 .toggle input:checked + .toggle-track::after { transform: translateX(12px); }
 .toggle input:focus-visible + .toggle-track { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
 
@@ -346,7 +366,7 @@ body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; }
 .modal-body .empty-state { margin: 0; }
 .empty-state-icon { color: var(--faint); margin-bottom: 8px; display: grid; place-items: center; }
 .empty-state-title { color: var(--text); font-weight: 600; }
-.empty-state-text { color: var(--faint); font-size: 11px; line-height: 1.45; max-width: 224px; }
+.empty-state-text { color: var(--muted); font-size: 11px; line-height: 1.45; max-width: 224px; }
 .empty-state-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; justify-content: center; }
 
 /* ---------- tooltip (src/ui/Tooltip.tsx) ---------- */
@@ -386,7 +406,7 @@ body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; }
 .toast.error::before { background: var(--danger); }
 .toast.success::before { background: var(--success); }
 .toast.has-action { pointer-events: auto; padding-right: 8px; gap: 12px; }
-.toast-action { height: var(--h-dense); padding: 0 8px; border: none; border-radius: var(--radius); background: var(--control); color: var(--accent-text); font-weight: 600; flex: none; transition: background-color var(--t) var(--ease); }
+.toast-action { height: var(--h-dense); padding: 0 8px; border: none; border-radius: var(--radius); background: var(--control); color: var(--text); font-weight: 600; flex: none; transition: background-color var(--t) var(--ease); }
 .toast-action:hover { background: var(--control-hover); }
 .toast-close { width: var(--h-dense); height: var(--h-dense); margin-left: -4px; border: none; border-radius: var(--radius); background: transparent; color: var(--muted); font-size: 18px; line-height: 1; flex: none; transition: background-color var(--t) var(--ease); }
 .toast-close:hover { background: var(--control-hover); }
@@ -394,7 +414,7 @@ body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; }
 /* ---------- context menu ---------- */
 .ctx-menu { position: fixed; z-index: 150; background: var(--float); border-radius: var(--radius-lg); padding: 4px; min-width: 216px; box-shadow: var(--shadow-float); animation: fade-in 80ms var(--ease); }
 .ctx-menu button { display: flex; align-items: center; width: 100%; height: var(--h-dense); justify-content: space-between; gap: 24px; background: none; border: none; padding: 0 8px; border-radius: 4px; text-align: left; white-space: nowrap; }
-.ctx-menu button:hover:not(:disabled), .ctx-menu button:focus-visible { background: var(--accent); color: var(--on-accent); outline: none; }
+.ctx-menu button:hover:not(:disabled), .ctx-menu button:focus-visible { background: var(--hover); color: var(--text); outline: none; }
 .ctx-menu button:disabled { opacity: .4; cursor: default; }
 .ctx-menu .kbd { color: var(--faint); font-variant-numeric: tabular-nums; }
 .ctx-menu button:hover:not(:disabled) .kbd, .ctx-menu button:focus-visible .kbd { color: rgba(255,255,255,.8); }

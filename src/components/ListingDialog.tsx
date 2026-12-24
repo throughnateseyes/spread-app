@@ -181,7 +181,7 @@ function Listing({ boardId }: { boardId: string }) {
             )}
             {!several.length && (
               <>
-                {locked ? <p className="lc-note">This row is finished, so a new row is made from it.</p> : <Toggle checked={copy} onChange={setCopy} label="Make a new row and leave this one as it is" />}
+                {locked ? <p className="lc-note">This row is done, so a new row is made from it.</p> : <Toggle checked={copy} onChange={setCopy} label="Make a new row and leave this one as it is" />}
                 {f.photos.length > 0 && <Toggle checked={photos} onChange={setPhotos} label={plan?.same ? 'Bring the photos into the project' : 'Bring in the photos and put them on the slides, in page order'} />}
               </>
             )}

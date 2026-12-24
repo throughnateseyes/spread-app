@@ -1,3 +1,4 @@
+import { canRepeat, repeatCard } from './RepeatDialog';
 import { useEffect, useRef } from 'react';
 import { MOD, useStore, currentLayout } from '../store';
 import { findNode, findParent } from '../tree';
@@ -123,11 +124,14 @@ export default function ContextMenu({ menu, onClose }: { menu: MenuState; onClos
         { label: 'Frame selection', kbd: `${MOD}+Alt+G`, fn: () => s.wrapSelectionInFrame(false) },
         { label: 'Add auto layout', kbd: 'Shift+A', fn: () => s.wrapSelectionInFrame(true) },
         { label: 'Ungroup', kbd: `${MOD}+Shift+G`, fn: () => one && s.ungroup(one.id), disabled: one?.type !== 'frame' },
+        ...(canRepeat(s.doc.nodes, one) ? [{ label: 'Repeat this card…', fn: () => repeatCard(one!.id) }] : []),
         null,
         ...(one?.type === 'image'
           ? [
               { label: 'Edit crop', kbd: 'Enter', fn: () => s.set({ croppingId: one.id }), disabled: !one.assetId },
               { label: 'Fit to slide (full bleed)', fn: fitToSlide },
+              { label: 'Flip horizontal', fn: () => s.updateNode(one.id, (n) => void (n.type === 'image' && (n.flipX = !n.flipX))) },
+              { label: 'Flip vertical', fn: () => s.updateNode(one.id, (n) => void (n.type === 'image' && (n.flipY = !n.flipY))) },
             ]
           : []),
         ...(selNodes.length === 2 && selNodes.every((n) => n.type === 'image')

@@ -103,20 +103,16 @@ export function HistoryTab() {
   );
 }
 
-/** Who last touched this layer. Opens its history. */
-export function LastChange({ node }: { node: SceneNode }) {
+/** "Last changed by Claude, 2h ago" for a layer's ⋯ menu; opens that layer's history. */
+export function useLastChange(node: SceneNode | null): { label: string; fn: () => void } | null {
   const changes = useStore((s) => s.changes);
-  const last = useMemo(() => filterChanges(changes, { layerIds: [node.id] })[0], [changes, node.id]);
+  const last = useMemo(() => (node ? filterChanges(changes, { layerIds: [node.id] })[0] : undefined), [changes, node?.id]);
   if (!last) return null;
-  return (
-    <button
-      className="hist-last"
-      onClick={() => {
-        useStore.getState().set({ leftTab: 'history' });
-        window.dispatchEvent(new Event('spread:layer-history'));
-      }}
-    >
-      Last changed by {WHO[last.who]}, {timeAgo(last.at)}
-    </button>
-  );
+  return {
+    label: `Last changed by ${WHO[last.who]}, ${timeAgo(last.at)}`,
+    fn: () => {
+      useStore.getState().set({ leftTab: 'history' });
+      window.dispatchEvent(new Event('spread:layer-history'));
+    },
+  };
 }

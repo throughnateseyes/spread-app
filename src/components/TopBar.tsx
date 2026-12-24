@@ -31,6 +31,7 @@ import { isElectron, native } from '../platform';
 import { checkForUpdates, useAppVersion } from '../updateCheck';
 import { copyProjectPath, fileName, renameProject } from '../workspace';
 import { toggleChat } from './ClaudePanel';
+import { togglePanels } from '../shortcuts';
 import { dotColors, setProjectBrand, useActiveBrand, useBrands } from '../brand';
 
 const TOOLS_BEFORE: { id: Tool; Icon: Icon; label: string; key: string }[] = [
@@ -331,6 +332,7 @@ function ShapeTool({ tool, setTool }: { tool: Tool; setTool: (t: Tool) => void }
 function ZoomMenu({ zoom }: { zoom: number }) {
   const { at, close, triggerProps } = useMenuButton();
   const hasSel = useStore((s) => s.selection.length > 0);
+  const panelsHidden = useStore((s) => s.panelsHidden);
   const showSeams = useStore((s) => s.showSeams);
   const showComments = useStore((s) => s.showComments);
   const showIgCrop = useStore((s) => s.showIgCrop);
@@ -347,6 +349,7 @@ function ZoomMenu({ zoom }: { zoom: number }) {
     { label: 'Zoom to selection', kbd: 'Shift+2', disabled: !hasSel, fn: zoomEvent('spread:zoom-selection') },
     { label: 'Zoom to row', kbd: 'Shift+3', fn: zoomEvent('spread:fit') },
     null,
+    { label: 'Side panels', kbd: `${MOD}+\\`, checked: !panelsHidden, fn: togglePanels },
     { label: 'Slide seams', checked: showSeams, fn: () => set({ showSeams: !showSeams }) },
     ...(isElectron ? [{ label: 'Comments', checked: showComments, fn: () => set({ showComments: !showComments, openComment: null }) }] : []),
     ...(hasEmail ? [{ label: 'Links and pictures', kbd: 'L', checked: linksMode, fn: () => set({ linksMode: !linksMode, linkEdit: null }) }] : []),

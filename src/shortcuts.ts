@@ -16,6 +16,14 @@ import { toggleChat } from './components/ClaudePanel';
 const TOOL_KEYS: Record<string, Tool> = { v: 'move', h: 'hand', f: 'frame', p: 'image', r: 'rect', o: 'ellipse', t: 'text' };
 const LEFT_TABS: Record<string, 'layers' | 'photos' | 'rows' | 'history'> = { Digit1: 'layers', Digit2: 'photos', Digit3: 'rows', Digit4: 'history' };
 
+/** Clears the side panels away, or brings them back. The canvas keeps its place on screen. */
+export function togglePanels() {
+  const s = useStore.getState();
+  const hide = !s.panelsHidden;
+  s.set({ panelsHidden: hide, view: { ...s.view, panX: s.view.panX + (hide ? LEFT_W : -LEFT_W) } });
+}
+const LEFT_W = 260; // styles.css .app
+
 export const SHORTCUTS: [string, string][] = [
   ['V / H', 'Move / Hand tool'],
   ['C', 'Comment: click a layer or a spot to send Claude a note'],
@@ -27,7 +35,7 @@ export const SHORTCUTS: [string, string][] = [
   ['Ctrl+= / Ctrl+− / Ctrl+0', 'Zoom in / out / 100%'],
   ['Shift+0 / 1 / 2 / 3', 'Zoom 100% / fit all rows / selection / active row'],
   ['Ctrl+Alt+D', 'Duplicate board as a variation row'],
-  ['Ctrl+Enter / Ctrl+Backspace', 'Pick / reject the active row (press again to clear)'],
+  ['Ctrl+Enter / Ctrl+Backspace', 'Mark the active row done / set it aside (press again to undo)'],
   ['Alt+↑ / Alt+↓', 'Previous / next board'],
   ['Alt+1 / 2 / 3 / 4', 'Left panel: Layers / Photos / Rows / History'],
   ['/ (Rows tab open)', 'Search rows by name, note, tag or text (Esc clears)'],
@@ -64,6 +72,7 @@ export const SHORTCUTS: [string, string][] = [
   ['Ctrl+S / Ctrl+Shift+S / Ctrl+O', 'Save / Save as / Open'],
   ['Ctrl+Shift+E', 'Export'],
   ['Ctrl+J', 'Show / hide the Claude panel'],
+  ['Ctrl+\\', 'Hide / show the side panels'],
   ['Ctrl+K', 'Go to a project'],
   ['Ctrl+W, Ctrl+Tab, Ctrl+1–9', 'Close, next and jump to a project tab'],
   ['Esc', 'Deselect / exit crop or text'],
@@ -248,6 +257,12 @@ export function installShortcuts() {
       window.dispatchEvent(new CustomEvent('spread:zoom-to', { detail: 1 }));
       return;
     }
+    // Cmd+\ clears the side panels away and brings them back (Figma).
+    if (mod && !e.shiftKey && !e.altKey && e.code === 'Backslash') {
+      e.preventDefault();
+      togglePanels();
+      return;
+    }
     if (mod) return;
 
     if (e.key === '?') {
@@ -303,9 +318,8 @@ export function installShortcuts() {
     if (e.key === 'Enter') {
       const one = s.selection.length === 1 ? findNode(s.doc.nodes, s.selection[0]) : null;
       if (s.croppingId) s.set({ croppingId: null });
-      // A finished row is read-only: no text editing or cropping.
-      else if (one?.type === 'text' && !s.doc.finished) s.set({ editingTextId: one.id });
-      else if (one?.type === 'image' && one.assetId && !s.doc.finished) s.set({ croppingId: one.id });
+      else if (one?.type === 'text') s.set({ editingTextId: one.id });
+      else if (one?.type === 'image' && one.assetId) s.set({ croppingId: one.id });
       else if (one?.type === 'frame' && one.children.length) s.select(one.children.filter((c) => c.visible && !c.locked).map((c) => c.id));
       e.preventDefault();
       return;

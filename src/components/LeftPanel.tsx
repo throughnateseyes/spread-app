@@ -5,9 +5,11 @@ import { filesFromDataTransfer, useThumbUrl } from '../assets';
 import type { AssetMeta } from '../types';
 import { importFiles, pickFolder, pickImages } from '../importer';
 import { pathTo, walk } from '../tree';
+import { layerLabel } from '../labels';
 import type { SceneNode } from '../types';
 import { Button, EmptyState, IconButton } from '../ui/controls';
 import { Tooltip } from '../ui/Tooltip';
+import { Menu, useMenuButton } from '../ui/Menu';
 import {
   ICON_DENSE,
   IconArrange,
@@ -23,7 +25,6 @@ import {
   IconImage,
   IconLayers,
   IconLock,
-  IconOpen,
   IconPhotos,
   IconPlus,
   IconRect,
@@ -149,15 +150,10 @@ function PhotosTab() {
       }}
     >
       <div className="photos-actions">
-        <Button onClick={pickImages} title="Import photos (or font files)">
-          <IconPlus size={ICON_DENSE} /> Photos
-        </Button>
-        <Button onClick={pickFolder} title="Import every photo in a folder">
-          <IconOpen size={ICON_DENSE} /> Folder
-        </Button>
+        <ImportButton />
         {ids.length > 0 && (
-          <Button className="arrange" onClick={() => set({ modal: 'arrange' })} title={traySel.length ? `Lay out the ${traySel.length} selected photos across slides` : 'Lay the photos out across slides'}>
-            <IconArrange size={ICON_DENSE} /> {traySel.length ? `Arrange ${traySel.length} selected…` : 'Arrange…'}
+          <Button onClick={() => set({ modal: 'arrange' })} title={traySel.length ? `Lay out the ${traySel.length} selected photos across slides` : 'Lay the photos out across slides'}>
+            <IconArrange size={ICON_DENSE} /> {traySel.length ? `Arrange ${traySel.length}…` : 'Arrange…'}
           </Button>
         )}
       </div>
@@ -187,6 +183,33 @@ function PhotosTab() {
           </div>
           <StorageLink />
         </>
+      )}
+    </div>
+  );
+}
+
+/** One button for photos; its caret takes a whole folder. */
+function ImportButton() {
+  const { at, close, triggerProps } = useMenuButton();
+  return (
+    <div className="split-btn">
+      <Button onClick={pickImages} title="Import photos (or font files)">
+        <IconPlus size={ICON_DENSE} /> Photos
+      </Button>
+      <Tooltip label="More ways to import" disabled={!!at}>
+        <button className={`split-btn-caret ${at ? 'open' : ''}`} aria-label="More ways to import" {...triggerProps}>
+          <IconChevronDown size={10} />
+        </button>
+      </Tooltip>
+      {at && (
+        <Menu
+          at={at}
+          onClose={close}
+          items={[
+            { label: 'Photos…', fn: pickImages },
+            { label: 'A whole folder…', fn: pickFolder },
+          ]}
+        />
       )}
     </div>
   );
@@ -346,12 +369,6 @@ function NodeIcon({ n }: { n: SceneNode }) {
 }
 
 /** The name without what's only there for the exporter ("CTA [link:{{URL}}]", "Section / Body"). */
-function layerLabel(n: SceneNode) {
-  const name = n.name.replace(/\s*\[[^\]]*\]/g, '').replace(/^(Section|Email) \/ /, '').trim();
-  if (n.type === 'text' && (!name || name === 'Text')) return n.text.replace(/\s+/g, ' ').slice(0, 40) || 'Text';
-  return name || n.type[0].toUpperCase() + n.type.slice(1);
-}
-
 type DropPos = { id: string; where: 'above' | 'below' | 'inside' } | null;
 
 function LayersTab() {

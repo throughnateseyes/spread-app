@@ -107,6 +107,8 @@ interface State {
   leftTab: 'layers' | 'photos' | 'rows' | 'history';
   /** The Home screen covers the editor (desktop app). */
   homeOpen: boolean;
+  /** Cmd+\\: the side panels are out of the way, so only the canvas and the top bar show. */
+  panelsHidden: boolean;
   /** The Claude side panel is open. */
   chatOpen: boolean;
   /** Notes pinned on the canvas. Outside `project` on purpose: no undo, no board copies, no exports. */
@@ -243,10 +245,11 @@ function syncAutoHeight(p: Project, fontsVersion: number, everyBoard = false): P
   return p;
 }
 
-// ---------- finished rows ----------
-// A finished row is a locked reference: its design stays exactly as it was when the user finished
-// it. Its name, note, tags, verdict and the `finished` stamp itself can still change, and the row can
-// be moved or deleted. Undo and redo don't go through commit(), so they are never blocked.
+// ---------- done rows ----------
+// A done row (`finished`: the user exported it, or marked it done) keeps its design from everyone but
+// the user: Claude's calls and changes that reach several rows at once leave it as it was. The user's
+// own edit to it simply opens it again. Its name, note, tags and verdict can always change, and the row
+// can be moved or deleted. Undo and redo don't go through commit(), so they are never blocked.
 
 /** The fields that make up a board's design. Everything else on a Doc is metadata or the shared tray. */
 const DESIGN_KEYS = ['kind', 'nodes', 'slides', 'background', 'slideWidth', 'slideHeight', 'page', 'email', 'autoHeight', 'spaceUnit'] as const satisfies readonly (keyof Doc)[];
@@ -339,6 +342,19 @@ function holdFinished(next: Project, prev: Project): { project: Project; held: D
   return { project, held };
 }
 
+/** Takes the done stamp off the active row when this change, and only this row's, is an edit to its design. */
+function reopenEdited(next: Project, prev: Project): { project: Project; was: Doc | null } {
+  const changed = next.boards.filter((b) => {
+    const old = prev.boards.find((x) => x.id === b.id);
+    return !!old && old !== b && designChanged(old, b);
+  });
+  const b = changed.length === 1 ? changed[0] : null;
+  const was = b && b.id === next.activeBoardId && b.finished ? prev.boards.find((x) => x.id === b.id)! : null;
+  if (!was?.finished) return { project: next, was: null };
+  const { finished: _done, ...open } = b!;
+  return { project: { ...next, boards: next.boards.map((x) => (x === b ? open : x)) }, was };
+}
+
 function nextVariantName(p: Project, base: string) {
   const root = base.replace(/\s+[—-]\s+v\d+$/, '');
   let n = 2;
@@ -361,20 +377,47 @@ export const useStore = create<State>((set, get) => {
     const entries = describeChanges(base, next).map((d) => ({ ...d, id: uid(), at, who: byClaude ? ('claude' as const) : ('you' as const), ...(byClaude && claudeCall.via ? { via: claudeCall.via } : {}), ...(undo ? { undo } : {}) }));
     return entries.length || open ? [...kept, ...entries] : kept;
   };
-  /** The "row is finished" toast on screen, so a burst of blocked edits shows it once. */
+  /** The "row is done" toast on screen, so a burst of held-back changes shows it once. */
   let lockToast: string | null = null;
   const warnFinished = (held: Doc[]) => {
     const s = get();
     if (lockToast && s.toasts.some((t) => t.id === lockToast)) return;
     const i = s.project.boards.findIndex((b) => b.id === held[0].id);
-    lockToast = s.toast(`Row ${letterOf(Math.max(0, i))} is finished. Duplicate it to edit, or reopen it.`);
+    lockToast = s.toast(`Row ${letterOf(Math.max(0, i))} is done, so it kept its design.`);
+  };
+  /** Says the user's edit opened a done row, and offers to put it back and carry on in a copy. */
+  const sayReopened = (was: Doc) => {
+    const i = get().project.boards.findIndex((b) => b.id === was.id);
+    get().toast(`Row ${letterOf(Math.max(0, i))} is open again. Export it when it's done.`, 'info', {
+      action: {
+        label: 'Edit a copy instead',
+        run: () => {
+          const now = get().project;
+          const at = now.boards.findIndex((b) => b.id === was.id);
+          if (at < 0 || now.boards[at].finished) return;
+          const copy = cloneBoard(now.boards[at], nextVariantName(now, was.name));
+          get().changeProject((p) => {
+            // The tray is shared, so the row keeps today's.
+            const { assets, assetOrder } = now.boards[at];
+            p.boards[at] = { ...was, assets, assetOrder };
+            p.boards.splice(at + 1, 0, copy);
+            p.activeBoardId = copy.id;
+          });
+          set({ selection: [], editingTextId: null, croppingId: null });
+        },
+      },
+    });
   };
   /** Applies a new project version with undo history. */
   const commit = (next: Project, key?: string) => {
     const s = get();
     if (next === s.project) return;
-    // Finished rows keep their design. Only an edit the caller asked for warns; what the syncs
-    // below would carry into a finished row (styles, auto height) is held back quietly.
+    const byClaude = claudeNow();
+    // The user's own edit opens a done row; anything else leaves its design alone. Only a change the
+    // caller asked for warns; what the syncs below would carry into one (styles, auto height) is held
+    // back quietly.
+    const opened = byClaude ? null : reopenEdited(next, s.project);
+    if (opened) next = opened.project;
     const lock = holdFinished(next, s.project);
     if (lock.held.length) warnFinished(lock.held);
     next = lock.project;
@@ -384,7 +427,6 @@ export const useStore = create<State>((set, get) => {
     next = holdFinished(syncAutoHeight(repeats.project, s.fontsVersion, tokens.moved), s.project).project;
     if (next === s.project) return;
     const now = Date.now();
-    const byClaude = claudeNow();
     // Keys starting with "g:" name one gesture (a drag, a scrub): merge it however slow it is.
     // Other keys merge only when repeated within COALESCE_MS (nudges, typing).
     const coalesce = !!key && key === s.lastKey && (key.startsWith('g:') || now - s.lastKeyAt < COALESCE_MS);
@@ -418,6 +460,7 @@ export const useStore = create<State>((set, get) => {
       ...(repeats.changed ? { selection: validSel(activeOf(next), s.selection) } : {}),
     });
     for (const note of repeats.notes) get().toast(note);
+    if (opened?.was) sayReopened(opened.was);
     // The oldest undo step fell off: a retired photo only it held can go.
     if (trimmed) sweepRetiredAssets();
   };
@@ -443,6 +486,7 @@ export const useStore = create<State>((set, get) => {
   filePath: null,
   dirty: false,
   homeOpen: false,
+  panelsHidden: false,
   toasts: [],
   modal: null,
   leftTab: 'photos',

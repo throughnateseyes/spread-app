@@ -392,13 +392,13 @@ function Editor({ draft, setDraft, inUse, saved, onUse }: { draft: Brand; setDra
           <li key={r.id} className={r.kind}>
             <span className="brands-rule-kind">{r.kind === 'do' ? 'Do' : 'Don’t'}</span>
             <span className="brands-rule-text">{r.text}</span>
-            {r.source === 'learned' && <span className="brands-learned" title="Learned from your picks, rejects and edits">learned</span>}
+            {r.source === 'learned' && <span className="brands-learned" title="Learned from your done work, what you set aside and your edits">learned</span>}
             <IconButton title="Remove rule" className="small" onClick={() => up({ rules: draft.rules.filter((x) => x.id !== r.id) })}>
               <IconClose size={12} />
             </IconButton>
           </li>
         ))}
-        {!draft.rules.length && <li className="hint">No rules yet. Add your own, or give a reason when you pick or reject a row and Claude will offer to make it a rule.</li>}
+        {!draft.rules.length && <li className="hint">No rules yet. Add your own, or say why when you set a row aside or get one done and Claude will offer to make it a rule.</li>}
       </ul>
       <div className="row">
         <Segmented value={ruleKind} onChange={setRuleKind} options={[{ value: 'do', label: 'Do' }, { value: 'dont', label: 'Don’t' }]} />

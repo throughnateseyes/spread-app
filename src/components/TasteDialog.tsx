@@ -6,7 +6,7 @@ import { pct, performanceReport, type PerformanceReport } from '../performance';
 import type { Doc } from '../types';
 import './storage.css';
 
-// Your taste: what Spread has measured in the rows you picked, rejected and finished, per medium.
+// Your taste: what Spread has measured in the rows that are done, picked or set aside, per medium.
 // The same profile Claude reads with spread_taste and lint holds new drafts to. Opened from the app menu.
 
 /** Short row names for the table (the profile's labels are written to follow a number). */
@@ -37,12 +37,12 @@ function KindCard({ kind }: { kind: Doc['kind'] }) {
       <div className="storage-total">
         <span className="storage-total-n">{KIND_NAME[kind] ?? kind}</span>
         <span className="muted">
-          {p.liked} liked · {p.rejected} rejected
+          {p.liked} done or picked · {p.rejected} set aside
         </span>
       </div>
       {!enough && (
         <span className="muted taste-note">
-          Pick or finish {MIN_LIKED - p.liked} more of your {word} and Spread starts holding new drafts to what you like.
+          Get {MIN_LIKED - p.liked} more of your {word} done and Spread starts holding new drafts to what you like.
         </span>
       )}
       {enough && p.ranges.length > 0 && (
@@ -148,7 +148,7 @@ export default function TasteDialog() {
           <span className="muted">Stored on this computer, across all your projects.</span>
           {n > 0 &&
             (confirm ? (
-              <Button onClick={() => (clearTaste(), setConfirm(false))} title="Rows you already marked won't be learned again; new picks and rejects will.">
+              <Button onClick={() => (clearTaste(), setConfirm(false))} title="Rows you already marked won't be learned again; new ones will.">
                 Forget all {n}?
               </Button>
             ) : (
@@ -161,10 +161,10 @@ export default function TasteDialog() {
       }
     >
       <p className="muted taste-note">
-        Every row you pick, reject or finish is measured: its type sizes, how busy it is, its colors, spacing and alignment. The reasons you give are matched to those numbers, and new
+        Every row you get done or set aside is measured: its type sizes, how busy it is, its colors, spacing and alignment. The reasons you give are matched to those numbers, and new
         drafts are checked against the middle half of what you liked (lint calls it “taste”).
       </p>
-      {kinds.length ? kinds.map((k) => <KindCard key={k} kind={k} />) : <p className="muted taste-note">Nothing yet. Pick or reject a few rows, ideally with a reason.</p>}
+      {kinds.length ? kinds.map((k) => <KindCard key={k} kind={k} />) : <p className="muted taste-note">Nothing yet. Export a few posts, or set a few drafts aside, ideally saying why.</p>}
       {perf && <PerfCard report={perf} />}
     </Modal>
   );

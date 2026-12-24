@@ -103,7 +103,7 @@ export default function StorageDialog() {
             <span className="storage-title">
               {n} unused photo{n === 1 ? '' : 's'} · {formatBytes(r.unusedPhotos.bytes)}
             </span>
-            <span className="hint">In the tray, drawn on no row. Photos on finished rows count as used.</span>
+            <span className="hint">In the tray, drawn on no row. Photos on done rows count as used.</span>
           </div>
           <div className="storage-grid">
             {r.unused.map((m) => (

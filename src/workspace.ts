@@ -18,6 +18,7 @@ import {
   moveFileRecord,
   openClosedProject,
   parseProjectJson,
+  registerMeta,
   projectAssets,
   restoreAutosave,
   safeFileName,
@@ -26,7 +27,7 @@ import {
   writeProjectFile,
 } from './project';
 import { assetsListedIn, setHeldElsewhere, sweepRetiredAssets, userDoneTyping, useStore } from './store';
-import { collectAssetIds, deepClone, makeDoc, makeDocumentBoard, makeEmailBoard, makeProject, uid, walk } from './tree';
+import { cloneBoard, collectAssetIds, deepClone, makeDoc, makeDocumentBoard, makeEmailBoard, makeProject, uid, walk } from './tree';
 import { adoptTokens, carriedBy, type CarriedTokens } from './tokens';
 import type { AssetMeta, BoardKind, Doc, Project } from './types';
 
@@ -911,6 +912,61 @@ export function sendBoard(opts: { boardId: string; to: string | null; newName?: 
       ...(fromBrand !== toBrand ? { brand: `This row was made with ${brandLabel(fromBrand)}, and ${fileName(path)} uses ${brandLabel(toBrand)}. Its fonts and colors weren't changed.` } : {}),
       activated,
     };
+  });
+}
+
+/**
+ * Copies a row of another project into the open one, as a new row below the active row (one undo
+ * step), and returns its id. With no `from`, it is made from loose `layers` whose photos aren't there
+ * any more, so their places are empty. `fix` can rename it or clear what shouldn't come along.
+ */
+export function copyRowHere(from: { path: string; boardId: string } | null, layers: Partial<Doc> | null, fix: (b: Doc) => void): Promise<string> {
+  return serial(async () => {
+    const home = useStore.getState().filePath;
+    let source: Project;
+    const loaded = new Set<string>();
+    if (from) {
+      const snap = parked.get(from.path);
+      if (snap) source = snap.project;
+      else {
+        const file = await openClosedProject(from.path);
+        source = file.project;
+        const src = source.boards.find((b) => b.id === from.boardId);
+        const need = src ? outgoing(source, src) : null;
+        const metas = need ? [...need.tray, ...(need.overlay ? [need.overlay] : [])].filter((m) => !getAsset(m.id)) : [];
+        const bytes = await closedAssetBytes(file, metas.map((m) => m.id));
+        for (const m of metas) {
+          const data = bytes.get(m.id);
+          if (!data) continue;
+          await registerMeta(m, new Blob([data as BlobPart], { type: m.mime }));
+          loaded.add(m.id);
+        }
+      }
+    } else source = makeProject({ ...makeDoc(), ...layers, id: uid() } as Doc);
+    const src = from ? source.boards.find((b) => b.id === from.boardId) : source.boards[0];
+    if (!src) throw new Error("That row isn't in its project any more.");
+    const out = outgoing(source, src);
+    if (!from) walk(out.board.nodes, (n) => void (n.type === 'image' && n.assetId && !getAsset(n.assetId) && (n.assetId = null)));
+    out.board = cloneBoard(out.board);
+    fix(out.board);
+    // Matching photos takes a moment; if the project changed meanwhile, match again so nothing is lost.
+    for (let i = 0; i < 5; i++) {
+      const base = useStore.getState();
+      if (base.filePath !== home) throw new Error('The project changed before the row was ready. Try again.');
+      const merged = await mergeInto(base.project, { ...out, board: deepClone(out.board) }, (id) => getAsset(id)?.blob);
+      if (useStore.getState().project !== base.project) continue;
+      const boards = [...merged.project.boards];
+      const row = boards.pop()!;
+      boards.splice(boards.findIndex((b) => b.id === base.project.activeBoardId) + 1, 0, row);
+      base.changeProject((p) => void Object.assign(p, { ...merged.project, boards }));
+      useStore.setState({ selection: [], editingTextId: null, croppingId: null });
+      // A photo this project already had under another id isn't needed twice.
+      const added = new Set(merged.added.map((m) => m.id));
+      for (const id of loaded) if (!added.has(id)) removeAsset(id);
+      if (merged.added.some((m) => m.kind === 'font')) useStore.getState().bumpFonts();
+      return merged.boardId;
+    }
+    throw new Error("Couldn't add the row while the project was changing. Try again.");
   });
 }
 

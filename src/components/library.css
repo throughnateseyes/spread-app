@@ -26,7 +26,10 @@
 .lib-month { margin: 0 0 8px; color: var(--muted); font-size: 11px; font-weight: 600; }
 .lib-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 12px; }
 
-.lib-ref { display: flex; flex-direction: column; min-width: 0; padding: 0; border: none; border-radius: var(--radius-lg); background: var(--surface-card); color: var(--text); text-align: left; font: inherit; cursor: pointer; overflow: hidden; transition: background-color var(--t) var(--ease); }
+.lib-ref-cell { position: relative; min-width: 0; }
+.lib-ref-start.btn { position: absolute; top: 8px; right: 8px; opacity: 0; background: var(--float); box-shadow: var(--shadow-float); }
+.lib-ref-cell:hover .lib-ref-start, .lib-ref-cell:focus-within .lib-ref-start { opacity: 1; }
+.lib-ref { width: 100%; height: 100%; display: flex; flex-direction: column; min-width: 0; padding: 0; border: none; border-radius: var(--radius-lg); background: var(--surface-card); color: var(--text); text-align: left; font: inherit; cursor: pointer; overflow: hidden; transition: background-color var(--t) var(--ease); }
 .lib-ref:hover { background: var(--surface-card-hover); }
 .lib-ref:focus-visible, .lib-ref.on { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
 .lib-pic { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 4 / 3; background: var(--canvas); color: var(--muted); overflow: hidden; }

@@ -4,6 +4,7 @@ import { exportSlides } from '../exporter';
 import { lintBoard } from '../lint';
 import { useActiveBrand } from '../brand';
 import { isElectron, native, revealInFolder, saveBytes, saveFilesToFolder } from '../platform';
+import { noteExport } from '../library';
 import { currentLayout, useStore } from '../store';
 import { Button, Modal, Segmented } from '../ui/controls';
 import { ICON_DENSE, IconExport } from '../ui/icons';
@@ -43,6 +44,7 @@ export default function PdfExportDialog() {
   const inches = letterCount ? 'US Letter' : `${+(doc.slideWidth / 72).toFixed(2)} × ${+(doc.slideHeight / 72).toFixed(2)} in`;
 
   const run = async () => {
+    const boardId = doc.id;
     setSaved(null);
     try {
       if (format === 'pdf') {
@@ -53,7 +55,7 @@ export default function PdfExportDialog() {
         const path = native && dest.folder ? await native.writeFile({ path: `${dest.folder}/${name}`, data: bytes }) : await saveBytes({ suggestedName: name, data: bytes, mime: 'application/pdf', ext: 'pdf' });
         if (path) {
           setSaved(path);
-          toast(`Saved ${pages}-page PDF`, 'success');
+          noteExport(boardId, `Saved ${pages}-page PDF`, !isEmail); // an email's PDF is a proof, not the send
         }
       } else {
         setBusy('Rendering…');
@@ -62,7 +64,7 @@ export default function PdfExportDialog() {
         const r = await saveFilesToFolder(files, { folder: dest.folder });
         if (r) {
           setSaved(r.folder);
-          toast(`Exported ${files.length} page${files.length === 1 ? '' : 's'}`, 'success');
+          noteExport(boardId, `Exported ${files.length} page${files.length === 1 ? '' : 's'}`, !isEmail);
         }
       }
     } catch (e) {

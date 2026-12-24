@@ -6,12 +6,12 @@ import { ensureThumb, getAsset, peekPreview, peekThumbBitmap, PRIORITY } from '.
 import { walk } from '../tree';
 import type { Doc } from '../types';
 import { isTyping } from '../typing';
-import { finishedDate, reopenBoard } from '../library';
+import { doneDate } from '../library';
 import { Menu, type MenuItem } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
 import { EmptyState } from '../ui/controls';
-import { ICON_DENSE, IconBoard, IconCarousel, IconCheck, IconChevronDown, IconClose, IconEmail, IconLock, IconPage, IconSearch } from '../ui/icons';
-import { FinishPopover, TagsPopover, deleteRow, duplicateRow, finishRow, moveToTop, projectTags, renameRow, rowLetter, zoomToRow } from './SlideHeaders';
+import { ICON_DENSE, IconBoard, IconCarousel, IconCheck, IconChevronDown, IconClose, IconEmail, IconPage, IconSearch } from '../ui/icons';
+import { TagsPopover, deleteRow, duplicateRow, moveToTop, projectTags, renameRow, rowLetter, rowState, stateItems, zoomToRow } from './SlideHeaders';
 import './rows.css';
 
 // The Rows tab: every row (board) of the project in one list, to find a row in a big project.
@@ -98,7 +98,7 @@ function renderPicture(board: Doc): string | null | 'later' {
   const layer = offscreenLayer(live);
   try {
     const g = own.clone() as Konva.Group;
-    // The canvas hides off-screen rows and dims rejected ones; the picture shows the design as it is.
+    // The canvas hides off-screen rows and dims rows set aside; the picture shows the design as it is.
     g.visible(true);
     g.opacity(1);
     layer.add(g);
@@ -193,15 +193,15 @@ function usePicture(board: Doc): string | undefined {
 
 // ---------------- list model ----------------
 
-type Filter = 'all' | 'progress' | 'finished' | 'rejected';
+type Filter = 'all' | 'progress' | 'done' | 'aside';
 type Sort = 'date' | 'canvas';
 type Item = { kind: 'month'; key: string; label: string } | { kind: 'row'; key: string; board: Doc; index: number };
 
 const FILTERS: [Filter, string][] = [
   ['all', 'All'],
   ['progress', 'In progress'],
-  ['finished', 'Finished'],
-  ['rejected', 'Rejected'],
+  ['done', 'Done'],
+  ['aside', 'Set aside'],
 ];
 
 const ENTRY_H = 48;
@@ -209,7 +209,7 @@ const MONTH_H = 28;
 const OVERSCAN = 6 * ENTRY_H;
 
 const matchesFilter = (b: Doc, f: Filter) =>
-  f === 'all' ? true : f === 'finished' ? !!b.finished : f === 'rejected' ? b.status === 'rejected' && !b.finished : !b.finished && b.status !== 'rejected';
+  f === 'all' || (f === 'progress' ? !['done', 'aside'].includes(rowState(b) ?? '') : rowState(b) === f);
 
 const monthLabel = (at: number) => new Date(at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
@@ -249,7 +249,6 @@ export function RowsTab() {
   const [menu, setMenu] = useState<{ id: string; at: At } | null>(null);
   const [tagMenu, setTagMenu] = useState<At | null>(null);
   const [tagsFor, setTagsFor] = useState<{ id: string; at: At } | null>(null);
-  const [finishFor, setFinishFor] = useState<{ id: string; at: At } | null>(null);
   const [drop, setDrop] = useState<{ id: string; where: 'above' | 'below' } | null>(null);
   const [dragHint, setDragHint] = useState<At | null>(null);
   const dragId = useRef<string | null>(null);
@@ -407,7 +406,9 @@ export function RowsTab() {
       { label: 'Rename', fn: () => setRenaming(id) },
       { label: 'Tags…', fn: () => setTagsFor({ id, at }) },
       { label: 'Duplicate', fn: () => duplicateRow(id) },
-      b.finished ? { label: 'Reopen', fn: () => reopenBoard(id) } : { label: 'Finish…', fn: () => setFinishFor({ id, at }) },
+      null,
+      ...stateItems(b),
+      ...(multi ? [null] : []),
       ...(multi ? [{ label: 'Move to top', fn: () => moveToTop(id), disabled: i === 0 }, null, { label: 'Delete row', fn: () => deleteRow(id), danger: true }] : []),
     ];
   };
@@ -436,7 +437,6 @@ export function RowsTab() {
     return () => clearTimeout(t);
   }, [dragHint]);
 
-  const finishTarget = finishFor ? boards.find((b) => b.id === finishFor.id) : undefined;
   const cursorOk = rowIndex.has(cursor);
 
   return (
@@ -631,17 +631,6 @@ export function RowsTab() {
         />
       )}
       {tagsFor && <TagsPopover boardId={tagsFor.id} at={tagsFor.at} onClose={() => setTagsFor(null)} />}
-      {finishFor && finishTarget && !finishTarget.finished && (
-        <FinishPopover
-          at={finishFor.at}
-          initial={finishTarget.status === 'picked' ? (finishTarget.statusReason ?? '') : ''}
-          onClose={() => setFinishFor(null)}
-          onFinish={(why) => {
-            setFinishFor(null);
-            finishRow(finishTarget.id, why);
-          }}
-        />
-      )}
     </div>
   );
 }
@@ -684,15 +673,15 @@ const RowEntry = memo(function RowEntry({
   const pic = usePicture(b);
   const cancel = useRef(false);
   const letter = rowLetter(index);
-  const status = b.finished ? 'finished' : b.status === 'rejected' ? 'rejected' : b.status === 'picked' ? 'picked' : null;
+  const status = rowState(b);
   const date = b.finished?.at ?? b.createdAt;
-  const dateTitle = b.finished ? `Finished ${new Date(b.finished.at).toLocaleDateString()}` : b.createdAt ? `Made ${new Date(b.createdAt).toLocaleDateString()}` : undefined;
+  const dateTitle = b.finished ? `Done ${new Date(b.finished.at).toLocaleDateString()}` : b.createdAt ? `Made ${new Date(b.createdAt).toLocaleDateString()}` : undefined;
   return (
     <div
       id={`row-opt-${b.id}`}
       role="option"
       aria-selected={active}
-      aria-label={`Row ${letter}, ${b.name}${status ? `, ${status}` : ''}`}
+      aria-label={`Row ${letter}, ${b.name}${status ? `, ${status === 'aside' ? 'set aside' : status}` : ''}`}
       className={`row-entry ${active ? 'active' : ''} ${cursor ? 'cursor' : ''} ${status ?? ''} ${menuOpen ? 'menu-open' : ''} ${drop ? `drop-${drop}` : ''}`}
       style={{ top, height: ENTRY_H }}
       draggable={!renaming}
@@ -743,7 +732,7 @@ const RowEntry = memo(function RowEntry({
           <span className="row-kind">{kindLine(b)}</span>
           {date !== undefined && (
             <span className="row-date" title={dateTitle}>
-              {finishedDate(date)}
+              {doneDate(date)}
             </span>
           )}
           {b.tags?.map((t) => (
@@ -753,19 +742,11 @@ const RowEntry = memo(function RowEntry({
           ))}
         </span>
       </span>
-      {status === 'finished' ? (
-        <span className="row-mark finished" title={b.finished?.why ? `Finished · ${b.finished.why}` : 'Finished'}>
-          <IconLock size={12} weight="bold" />
-        </span>
-      ) : status === 'picked' ? (
-        <span className="row-mark picked" title="Picked">
+      {(status === 'done' || status === 'picked') && (
+        <span className="row-mark" title={status === 'picked' ? 'Picked' : b.finished?.why ? `Done · ${b.finished.why}` : 'Done'}>
           <IconCheck size={12} weight="bold" />
         </span>
-      ) : status === 'rejected' ? (
-        <span className="row-mark rejected" title="Rejected">
-          <IconClose size={12} />
-        </span>
-      ) : null}
+      )}
     </div>
   );
 });

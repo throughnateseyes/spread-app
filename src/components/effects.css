@@ -60,7 +60,3 @@
 .grad-presets button:hover, .grad-presets button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ---- Collapsible section title ---- */
-.section-toggle { display: inline-flex; align-items: center; gap: 4px; margin-left: -2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.section-toggle:hover { color: var(--text); }
-.section-toggle:hover svg { color: var(--text); }
-.section-note { margin-left: 4px; color: var(--muted); font-size: 11px; font-weight: 400; }

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Tooltip, type TooltipSide } from './Tooltip';
-import { IconChevronDown, IconClose } from './icons';
+import { IconChevronDown, IconChevronRight, IconClose } from './icons';
 
 // Small Figma-style form controls shared by every panel. Styling lives in styles.css.
 //
@@ -32,6 +32,19 @@ export function Section({
 
 export function Row({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <div className={`row ${className}`}>{children}</div>;
+}
+
+/** One quiet line that opens something: its name, and what's set there now. */
+export function PanelRow({ label, value, title, open, onClick }: { label: string; value?: ReactNode; title?: string; open?: boolean; onClick: () => void }) {
+  return (
+    <Tooltip label={title} side="left" delay={500}>
+      <button type="button" className={`panel-row ${open ? 'open' : ''}`} aria-expanded={open} onClick={onClick}>
+        <span className="panel-row-label">{label}</span>
+        {value && <span className="panel-row-value">{value}</span>}
+        <IconChevronRight size={10} />
+      </button>
+    </Tooltip>
+  );
 }
 
 /** Centered placeholder for empty panels / lists. `drop` draws the dashed slot of a real drop target. */
@@ -80,9 +93,12 @@ export function NumberField({
   mixedLabel = 'Mixed',
   className = '',
   stepper,
+  end,
 }: {
   /** Scale-aware arrow stepping: returns the next value from `value` in direction `dir`. Alt steps by `step`; Shift jumps two steps. */
   stepper?: (value: number, dir: 1 | -1) => number;
+  /** A small control inside the field, after the number (the sizing mode, a spacing token). */
+  end?: ReactNode;
   label?: ReactNode;
   value: number | 'mixed';
   onChange: (v: number, key?: string) => void;
@@ -238,6 +254,7 @@ export function NumberField({
         }}
       />
       {suffix && <span className="field-suffix">{suffix}</span>}
+      {end}
     </label>
   );
 }

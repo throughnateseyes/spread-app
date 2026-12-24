@@ -197,8 +197,8 @@ function boardLines(a: Doc, b: Doc, activeBoard: boolean, styleName: (id?: strin
   const say = (what: string) => lines.push({ what });
   if (a.name !== b.name) say(`Renamed the board to ${quote(b.name)}`);
   if (a.status !== b.status) say(b.status ? `Marked ${b.status}` : 'Cleared the pick');
-  if (!a.finished !== !b.finished) say(b.finished ? 'Marked finished' : 'Reopened');
-  else if (a.finished && b.finished && a.finished.at !== b.finished.at) say('Marked finished again');
+  if (!a.finished !== !b.finished) say(b.finished ? 'Marked done' : 'Opened again');
+  else if (a.finished && b.finished && a.finished.at !== b.finished.at) say('Marked done again');
   if (a.note !== b.note) say('Changed the note');
   if (a.tags !== b.tags) {
     const was = a.tags ?? [];

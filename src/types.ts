@@ -289,20 +289,21 @@ export interface Doc {
   autoHeight?: boolean;
   /** Document boards: margins and baseline grid, in pt. */
   page?: PageSetup;
-  /** The user's verdict on a variation row. */
+  /** 'picked': a chosen cover option (older rows: any pick). 'rejected': set aside. */
   status?: 'picked' | 'rejected' | null;
   /** Why, in a few words ("Too busy", "Love the type"). Claude turns repeated reasons into brand rules. */
   statusReason?: string | null;
   /**
-   * Set when the user finished the row: the design is locked (the store keeps it as it was) and a
-   * reference was saved to the library. Reopening removes it; copies never carry it.
+   * Set when the row is done: the whole piece was exported, or the user marked it. A reference is kept
+   * in the library, and only the user's own edits change the design (which opens it again and removes
+   * this). Copies never carry it.
    */
   finished?: FinishedInfo;
   /** When the board was made (ms). Older boards don't have it. */
   createdAt?: number;
   /**
    * Labels for finding the row in a big project ("listing", "open house"): lowercase, trimmed, no
-   * duplicates, at most 8 (see cleanTags in tree.ts). Metadata, not design: a finished row can still
+   * duplicates, at most 8 (see cleanTags in tree.ts). Metadata, not design: a done row can still
    * be tagged, and a copy keeps them.
    */
   tags?: string[];
@@ -315,7 +316,7 @@ export interface Doc {
   coverOption?: { for?: string };
   /** How the post did on Instagram, pasted in by the user (src/performance.ts). */
   performance?: PostNumbers;
-  /** The words that go up with the post. Metadata, not design: a finished row's can still change. */
+  /** The words that go up with the post. Metadata, not design: a done row's can still change. */
   caption?: string;
   /** The listing the row was made from, as its page said when it was last read (src/listing.ts). */
   listing?: ListingInfo;
@@ -340,11 +341,11 @@ export interface Doc {
 export type Board = Doc;
 
 export interface FinishedInfo {
-  /** When it was finished (ms). */
+  /** When it was marked done (ms). */
   at: number;
   /** What makes it good, in the user's words. */
   why?: string;
-  /** The library reference saved when it was finished. Finishing it again overwrites that one. */
+  /** The library reference saved when it was marked done. Doing it again overwrites that one. */
   referenceId?: string;
 }
 

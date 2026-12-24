@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useActiveBrand, resolveFamily } from '../brand';
 import { BUNDLED_FONTS, SYSTEM_FONTS, WEIGHTS, fontWeights, nearestWeight, uploadedFonts } from '../fonts';
 import { useStore } from '../store';
 import { STYLE_LABEL, addSpace, addTextStyle, applyStyle, freeName, linkMatches, linkSpace, slotValue, styleDiffs, styleUses, styleValues, tokenAt, unlinkedMatches, unstyledGroups, type UnstyledGroup } from '../tokens';
 import { findNode, makeText } from '../tree';
-import type { FrameNode, Project, SceneNode, SpaceSlot, SpaceToken, TextNode, TextStyle } from '../types';
-import { Button, IconButton, Modal, NumberField, Section, Select } from '../ui/controls';
-import { IconMinus } from '../ui/icons';
+import type { FrameNode, Project, SpaceSlot, SpaceToken, TextNode, TextStyle } from '../types';
+import { isOnScale, roleOf, stepAlong } from '../scale';
+import { Button, IconButton, Modal, NumberField, PanelRow, Select } from '../ui/controls';
+import { IconChevronDown, IconMinus } from '../ui/icons';
+import { Menu, useMenuButton, type MenuItem } from '../ui/Menu';
 import './panels.css';
 
 const NEW = '__new';
@@ -120,85 +122,98 @@ export function TextStyleField({ sel }: { sel: TextNode[] }) {
   );
 }
 
-const SPACE_ROWS: { label: string; slots: SpaceSlot[] }[] = [
-  { label: 'Gap', slots: ['gap'] },
-  { label: 'Padding X', slots: ['l', 'r'] },
-  { label: 'Padding Y', slots: ['t', 'b'] },
-];
-
-function SpaceRow({ label, slots, sel, fr, tokens }: { label: string; slots: SpaceSlot[]; sel: FrameNode[]; fr: (fn: (n: FrameNode) => void, key?: string) => void; tokens: SpaceToken[] }) {
+/**
+ * One gap or padding: the number, with the name it goes by inside the field (a project token, or the
+ * scale's role: "related", "group"). The name opens the list of tokens. Typing a number lets go of the token.
+ */
+export function SpaceField({
+  label,
+  title,
+  slots,
+  sel,
+  onChange,
+  between,
+}: {
+  label: ReactNode;
+  title: string;
+  slots: SpaceSlot[];
+  sel: FrameNode[];
+  onChange: (v: number, key?: string) => void;
+  /** The gap only: whether items are spread apart instead, and how to switch it. */
+  between?: { on: boolean; set: (on: boolean) => void };
+}) {
+  const tokens = useStore((s) => s.project.spacing) ?? [];
+  const board = useStore((s) => s.doc);
+  const updateNodes = useStore((s) => s.updateNodes);
+  const { at, close, triggerProps } = useMenuButton();
   const [naming, setNaming] = useState(false);
-  const at = sel.flatMap((f) => slots.map((s) => tokenAt(f, s, tokens)?.id ?? NONE));
-  const value = new Set(at).size === 1 ? at[0] : NONE;
+  const linked = new Set(sel.flatMap((f) => slots.map((s) => tokenAt(f, s, tokens)?.id ?? NONE)));
+  const token = linked.size === 1 ? tokens.find((t) => linked.has(t.id)) : undefined;
+  const values = new Set(sel.flatMap((f) => slots.map((s) => slotValue(f, s))));
   const current = slotValue(sel[0], slots[0]);
+  const auto = !!between?.on;
+  const value = auto || values.size > 1 ? 'mixed' : current;
+  const off = value !== 'mixed' && !token && !isOnScale(value, board);
+  const name = auto ? '' : (token?.name ?? (value === 'mixed' ? '' : off ? 'off scale' : (roleOf(value, board) ?? '')));
+
   const link = (t: SpaceToken | null) =>
-    fr((n) => {
-      for (const s of slots) linkSpace(n, s, t);
-      if (t && slots[0] === 'gap' && n.justify === 'between') n.justify = 'start';
-    });
-  const create = (name: string | null) => {
+    updateNodes(
+      sel.map((f) => f.id),
+      (n) => {
+        if (n.type !== 'frame') return;
+        for (const s of slots) linkSpace(n, s, t);
+        if (t && slots[0] === 'gap' && n.justify === 'between') n.justify = 'start';
+      },
+    );
+  const create = (label: string | null) => {
     setNaming(false);
-    if (!name) return;
+    if (!label) return;
     useStore.getState().changeProject((p) => {
-      const t = addSpace(p, name, current);
-      const board = p.boards.find((b) => b.id === p.activeBoardId)!;
+      const t = addSpace(p, label, current);
+      const b = p.boards.find((x) => x.id === p.activeBoardId)!;
       for (const f of sel) {
-        const n = findNode(board.nodes, f.id);
+        const n = findNode(b.nodes, f.id);
         if (n?.type === 'frame') for (const s of slots) linkSpace(n, s, t);
       }
     });
   };
-  const pick = (v: string) => {
-    if (v === NEW) setNaming(true);
-    else if (v === MANAGE) openStyles();
-    else link(tokens.find((t) => t.id === v) ?? null);
-  };
-  return (
-    <div className="token-row">
-      <span className="token-label">{label}</span>
-      {naming ? (
-        <NameField placeholder="Token name" onDone={create} />
-      ) : (
-        <Select
-          title={`${label} token`}
-          value={value}
-          onChange={pick}
-          options={[
-            { value: NONE, label: 'Custom' },
-            ...tokens.map((t) => ({ value: t.id, label: `${t.name} · ${t.value}` })),
-            { value: NEW, label: `Save ${current} as a token…` },
-            { value: MANAGE, label: 'Manage tokens…' },
-          ]}
-        />
-      )}
-    </div>
-  );
-}
+  if (naming) return <NameField placeholder="Token name" onDone={create} />;
 
-/** Spacing tokens for an auto layout frame. Typing a number in the fields above goes back to Custom. */
-export function SpaceFields({ sel, fr }: { sel: FrameNode[]; fr: (fn: (n: FrameNode) => void, key?: string) => void }) {
-  const tokens = useStore((s) => s.project.spacing) ?? [];
+  const items: MenuItem[] = [
+    ...(between ? [{ label: 'Auto (space between)', checked: auto, fn: () => between.set(!auto) }, null] : []),
+    ...tokens.map((t) => ({ label: t.name, kbd: String(t.value), checked: t.id === token?.id, fn: () => link(t.id === token?.id ? null : t) })),
+    ...(tokens.length ? [null] : []),
+    ...(auto ? [] : [{ label: `Save ${current} as a token…`, fn: () => setNaming(true) }]),
+    { label: 'Manage tokens…', fn: openStyles },
+  ];
   return (
-    <div className="token-rows">
-      {SPACE_ROWS.map((r) => (
-        <SpaceRow key={r.label} {...r} sel={sel} fr={fr} tokens={tokens} />
-      ))}
-    </div>
+    <>
+      <NumberField
+        label={label}
+        title={title}
+        value={value}
+        mixedLabel={auto ? 'Auto' : 'Mixed'}
+        min={0}
+        precision={0}
+        stepper={(v, dir) => stepAlong(v, board, dir)}
+        onChange={onChange}
+        end={
+          <button type="button" className={`space-name ${off ? 'off' : ''} ${token ? 'token' : ''} ${at ? 'open' : ''}`} aria-label={`${title} token`} {...triggerProps}>
+            {name && <span>{name}</span>}
+            <IconChevronDown size={10} />
+          </button>
+        }
+      />
+      {at && <Menu at={at} items={items} onClose={close} />}
+    </>
   );
 }
 
 /** The Styles entry on the document panel, for when nothing is selected. */
-export function StylesSection() {
+export function StylesRow() {
   const texts = useStore((s) => s.project.textStyles?.length ?? 0);
   const spaces = useStore((s) => s.project.spacing?.length ?? 0);
-  return (
-    <Section title="Styles">
-      {(texts > 0 || spaces > 0) && <p className="link-empty">{plural(texts, 'text style')}, {plural(spaces, 'spacing token')}</p>}
-      <Button className="block" onClick={openStyles} title="Named type and spacing shared by every board in this project">
-        Manage styles
-      </Button>
-    </Section>
-  );
+  return <PanelRow label="Styles" title="Named type and spacing shared by every row in this project" value={texts + spaces ? String(texts + spaces) : ''} onClick={openStyles} />;
 }
 
 // ---------- the dialog ----------

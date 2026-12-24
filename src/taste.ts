@@ -270,7 +270,7 @@ export function recordRow(b: Doc, project: string, brandId: string | null, layou
     }
     return null;
   }
-  const reasons = [...splitReasons(b.statusReason), ...(b.finished?.why?.trim() ? [b.finished.why.trim()] : [])];
+  const reasons = [...splitReasons(b.statusReason), ...splitReasons(b.finished?.why)];
   const entry: TasteEntry = {
     boardId: b.id,
     project,
@@ -297,7 +297,7 @@ export function recordRow(b: Doc, project: string, brandId: string | null, layou
     if (n >= 3 && !file.announced?.includes(key)) {
       file.announced = [...(file.announced ?? []), key];
       save();
-      return `${n} ${entry.cover ? 'covers' : plural(b.kind)} ${side} for “${r}”. Spread now holds new drafts to what you like (Your taste, in the app menu).`;
+      return `${n} ${entry.cover ? 'covers' : plural(b.kind)} ${side === 'rejected' ? 'set aside' : 'liked'} for “${r}”. Spread now holds new drafts to what you like (Your taste, in the app menu).`;
     }
   }
   return null;
@@ -399,9 +399,9 @@ export function tasteProfile(kind: Doc['kind'], size?: string, exclude?: { proje
       .filter((r): r is MetricRange => !!r)
       .map((r) => say(r.metric, r.median));
     summary.push(`The ${word} you liked (${liked.length}${narrowed ? `, ${narrowed}` : ''}): ${bits.join(', ')}.`);
-  } else summary.push(`Not enough liked ${word} yet (${liked.length} of ${MIN_LIKED}): pick or finish a few and Spread learns what you like.`);
+  } else summary.push(`Not enough liked ${word} yet (${liked.length} of ${MIN_LIKED}): export a few whole posts (that marks them done) and Spread learns what you like.`);
   for (const r of reasons.slice(0, 6))
-    summary.push(`${r.verdict === 'rejected' ? 'Rejected' : 'Liked'} as “${r.reason}” (${r.rows}): ${r.differs.map((d) => `${say(d.metric, d.raw)} (vs ${d.versus})`).join(', ')}.`);
+    summary.push(`${r.verdict === 'rejected' ? 'Set aside' : 'Liked'} as “${r.reason}” (${r.rows}): ${r.differs.map((d) => `${say(d.metric, d.raw)} (vs ${d.versus})`).join(', ')}.`);
   return { kind, size: narrowed, liked: liked.length, rejected: rejected.length, ranges, reasons, summary };
 }
 
@@ -439,7 +439,7 @@ export function compareToTaste(doc: Doc, layout: LayoutMap | undefined, project:
     gaps.push({
       metric: r.metric,
       distance: Math.abs(over) / width,
-      message: `${dir[0].toUpperCase()}${dir.slice(1)} than you like: ${say(r.metric, v)}; your liked ${isCoverOption(doc) ? 'covers' : plural(profile.kind)} sit at ${def.fmt(r.low) === def.fmt(r.high) ? def.fmt(r.low) : `${def.fmt(r.low)}–${def.fmt(r.high)}`} (${r.n} rows).${hint ? ` Rows you rejected as “${hint.reason}” looked like this.` : ''}`,
+      message: `${dir[0].toUpperCase()}${dir.slice(1)} than you like: ${say(r.metric, v)}; your liked ${isCoverOption(doc) ? 'covers' : plural(profile.kind)} sit at ${def.fmt(r.low) === def.fmt(r.high) ? def.fmt(r.low) : `${def.fmt(r.low)}–${def.fmt(r.high)}`} (${r.n} rows).${hint ? ` Rows you set aside as “${hint.reason}” looked like this.` : ''}`,
     });
   }
   gaps.sort((a, b) => b.distance - a.distance);

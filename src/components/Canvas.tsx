@@ -830,8 +830,6 @@ export default function Canvas() {
       sel = [target];
       s.select(sel);
     }
-    // Finished rows: selecting is fine, dragging isn't.
-    if (s.doc.finished) return;
     startMove(sel, p);
     capturePointer();
   };
@@ -920,15 +918,12 @@ export default function Canvas() {
     const target = selIdx >= 0 ? path[selIdx] : path[0];
     const n = findNode(s.doc.nodes, target);
     if (!n) return;
-    // Finished rows: diving into frames still selects, but nothing opens for editing.
-    const locked = !!s.doc.finished;
-    if (locked && n.type !== 'frame') return s.select([n.id]);
     if (n.type === 'text') s.set({ editingTextId: n.id, selection: [n.id] });
     else if (n.type === 'image' && n.assetId) s.set({ croppingId: n.id, selection: [n.id] });
     else if (n.type === 'frame' && selIdx >= 0 && selIdx < path.length - 1) {
       const child = findNode(s.doc.nodes, path[selIdx + 1]);
       s.select([path[selIdx + 1]]);
-      if (child?.type === 'text' && !locked) s.set({ editingTextId: child.id });
+      if (child?.type === 'text') s.set({ editingTextId: child.id });
     }
   };
 
@@ -1393,8 +1388,6 @@ export default function Canvas() {
 
   const selNode = selection.length === 1 ? findNode(doc.nodes, selection[0]) : null;
   const selInAuto = selNode ? inAutoLayout(findParent(doc.nodes, selNode.id)) : false;
-  // A finished row is read-only: layers can be selected and inspected, not moved or resized.
-  const finished = !!doc.finished;
 
   // ---------- drag & drop from OS / Photos tray ----------
   const isPhotoDrag = (dt: DataTransfer) => dt.types.includes('Files') || dt.types.includes('application/x-spread-assets');
@@ -1553,7 +1546,7 @@ export default function Canvas() {
             const hovered = b.id === hoverBoard;
             return (
               <Group key={b.id}>
-                {b.status === 'picked' && (
+                {b.status === 'picked' && !b.finished && (
                   <Rect x={f.x - 4 * inv} y={f.y - 4 * inv} width={f.w + 8 * inv} height={f.h + 8 * inv} stroke={PICKED} strokeWidth={2} strokeScaleEnabled={false} cornerRadius={2 * inv} />
                 )}
                 <Rect
@@ -1627,8 +1620,7 @@ export default function Canvas() {
         <Layer>
           <Transformer
             ref={trRef}
-            rotateEnabled={!selInAuto && !finished}
-            resizeEnabled={!finished}
+            rotateEnabled={!selInAuto}
             rotateMode="corners"
             keepRatio={false}
             flipEnabled={false}

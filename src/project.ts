@@ -614,7 +614,7 @@ export async function rewriteProjectFile(file: ProjectFile, project: Project, ad
   return zipSync(files);
 }
 
-async function registerMeta(meta: AssetMeta, blob: Blob) {
+export async function registerMeta(meta: AssetMeta, blob: Blob) {
   if (meta.kind === 'font') await registerFont(blob, meta.name, meta.id, meta.family);
   // Bytes and meta only: the preview is decoded when a row near the view needs it (assets.ts).
   else await registerImage(blob, meta.name, meta.id, { meta });

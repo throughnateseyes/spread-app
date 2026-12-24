@@ -68,7 +68,7 @@ export function startTasteRecorder() {
         // Just opened: measure only rows whose verdict (or post numbers) the log doesn't have yet.
         const e = logged.get(b.id);
         const verdict = verdictOf(b);
-        const reasons = [...splitReasons(b.statusReason), ...(b.finished?.why?.trim() ? [b.finished.why.trim()] : [])];
+        const reasons = [...splitReasons(b.statusReason), ...splitReasons(b.finished?.why)];
         // After "Clear", verdicts from before stay forgotten; only new ones are learned.
         const tasteStale = (verdict || e) && !(!e && tasteCleared()) && !(e && e.verdict === verdict && e.reasons.join('|') === reasons.join('|'));
         const postStale = (b.performance?.at ?? null) !== (posted!.get(b.id)?.numbers.at ?? null);

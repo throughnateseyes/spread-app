@@ -42,6 +42,7 @@ import PostNumbersDialog from './components/PostNumbersDialog';
 
 export default function App() {
   const chatOpen = useStore((s) => s.chatOpen) && isElectron;
+  const panelsHidden = useStore((s) => s.panelsHidden);
   const homeOpen = useStore((s) => s.homeOpen);
 
   useEffect(() => {
@@ -73,7 +74,7 @@ export default function App() {
   }, []);
 
   return (
-    <div className={`app ${chatOpen ? 'with-chat' : ''} ${isElectron ? 'with-tabs' : ''}`}>
+    <div className={`app ${chatOpen ? 'with-chat' : ''} ${panelsHidden ? 'no-panels' : ''} ${isElectron ? 'with-tabs' : ''}`}>
       <DocEffects />
       {isElectron && <TabBar />}
       <TopBar />

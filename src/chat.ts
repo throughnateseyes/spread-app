@@ -207,7 +207,7 @@ export async function buildContext(files: string[], note?: CanvasComment) {
   const units = d.page?.units ?? 'px';
   const pages = d.kind === 'document' ? 'page' : d.kind === 'email' ? 'section' : 'slide';
   lines.push(`Active row: ${rowLetter(ai)} ${quote(d.name)} (id ${d.id}, ${d.kind}, ${d.slideWidth}×${d.slideHeight}${units}, ${d.slides.length} ${pages}${d.slides.length > 1 ? 's' : ''})`);
-  if (d.finished) lines.push(`This row is FINISHED (${isoDay(d.finished.at)}): locked, read only. To build on it, spread_duplicate_board and edit the copy.`);
+  if (d.finished) lines.push(`This row is DONE (${isoDay(d.finished.at)}): its design is locked for you. To build on it, spread_duplicate_board and edit the copy.`);
   if (d.kind === 'email') lines.push(`Inbox: ${d.email?.subject ? `subject ${quote(d.email.subject)}` : 'no subject yet'} · ${d.email?.preheader ? `preview ${quote(d.email.preheader)}` : 'no preview text yet'}`);
 
   const lib = useLibrary.getState();
@@ -244,7 +244,7 @@ export async function buildContext(files: string[], note?: CanvasComment) {
   if (p.boards.length > 1 || p.boards[0]?.status || p.boards[0]?.finished) {
     const rowLine = (b: (typeof p.boards)[number], i: number) => {
       const log = s.editLog[b.id];
-      const bits = [b.finished ? `finished ${isoDay(b.finished.at)}, locked` : null, b.status ? `${b.status}${b.statusReason ? ` (${b.statusReason})` : ''}` : null, log?.userEditsSinceClaude ? `${log.userEditsSinceClaude} hand edits since Claude` : null].filter(Boolean);
+      const bits = [b.finished ? `done ${isoDay(b.finished.at)}, locked` : null, b.status ? `${b.status === 'rejected' ? 'set aside' : b.status}${b.statusReason ? ` (${b.statusReason})` : ''}` : null, log?.userEditsSinceClaude ? `${log.userEditsSinceClaude} hand edits since Claude` : null].filter(Boolean);
       const note = b.note ? ` · note ${quote(b.note)}` : '';
       const tags = b.tags?.length ? ` · tags ${b.tags.join(', ')}` : '';
       return `- ${rowLetter(i)} ${quote(b.name)} (id ${b.id}, ${b.kind}, ${b.slides.length} ${b.kind === 'document' ? 'pages' : 'slides'})${b.id === p.activeBoardId ? ' [active]' : ''}${bits.length ? ` · ${bits.join(' · ')}` : ''}${tags}${note}`;
@@ -270,7 +270,7 @@ export async function buildContext(files: string[], note?: CanvasComment) {
         if (changed ? changed.verdict.has(b.id) || changed.edits.has(b.id) : s.editLog[b.id]?.userEditsSinceClaude) show.add(i);
       });
       const shown = [...show].sort((a, b) => a - b);
-      lines.push(`Rows (${shown.length} of ${p.boards.length}: around the active row, the last finished, and any changed since your last change):`);
+      lines.push(`Rows (${shown.length} of ${p.boards.length}: around the active row, the last done, and any changed since your last change):`);
       for (const i of shown) lines.push(rowLine(p.boards[i], i));
       lines.push(`+${p.boards.length - shown.length} more rows (spread_list_boards)`);
     }

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { isCoverOption } from '../covers';
 import { captionFile, exportSlides } from '../exporter';
+import { noteExport } from '../library';
 import { isElectron, revealInFolder, saveFilesToFolder } from '../platform';
 import { MOD, useStore } from '../store';
 import { Button, Modal, NumberField, Row, Segmented, Toggle } from '../ui/controls';
@@ -106,6 +108,7 @@ export default function ExportDialog() {
 
   const run = async () => {
     if (!canRun) return;
+    const boardId = doc.id;
     setDone(null);
     setProgress('Rendering…');
     try {
@@ -125,7 +128,8 @@ export default function ExportDialog() {
       setProgress(null);
       if (!r) return;
       setDone({ folder: r.folder, count: files.length });
-      toast(`Exported ${files.length} file${files.length === 1 ? '' : 's'}`, 'success');
+      // The whole post went out, so it's done. A few slides, or a cover option, isn't the post.
+      noteExport(boardId, `Exported ${files.length} file${files.length === 1 ? '' : 's'}`, !slides && !isCoverOption(doc));
     } catch (e) {
       setProgress(null);
       toast(`Export failed: ${(e as Error).message}`, 'error');
